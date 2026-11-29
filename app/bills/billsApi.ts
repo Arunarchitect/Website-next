@@ -167,3 +167,33 @@ export const addMember = (orgId: number, body: { email: string; role: string }) 
 export const updateMember = (id: number, body: { role?: string; project?: number | null }) =>
   call<Member>(`/api/org-admin/members/${id}/`, { method: "PATCH", body: JSON.stringify(body) });
 export const removeMember = (id: number) => call<void>(`/api/org-admin/members/${id}/`, { method: "DELETE" });
+
+// ── Fee templates / compare / reprice ──────────────────────────────────────
+export type BillingType = "quantity_rate" | "percentage" | "hourly";
+export interface FeeTemplate {
+  id: number; name: string; billing_type: BillingType; currency?: string;
+  default_rate_per_unit?: string | null; default_percentage?: string | null;
+  default_hourly_rate?: string | null;
+  stage_count?: number; total_stage_percentage?: string | number;
+}
+export interface FeePreview {
+  template_id: number; template_name: string; billing_type: BillingType;
+  quantity_unit: string | null; rate: string | number; currency: string;
+  base_fee: string | number; discount_percentage: string | number;
+  discount_amount: string | number; final_fee: string | number;
+  stages: { order: number; stage_name: string; fee_percentage: string | number; instalment_amount: string | number }[];
+}
+
+export const fetchFeeTemplates = (orgId: number) =>
+  call<FeeTemplate[] | { results: FeeTemplate[] }>(
+    `/api/feecalc/fee-templates/?organisation=${orgId}&active=true`).then(list);
+
+export const previewFee = (templateId: number, quantity: string, discount: string) =>
+  call<FeePreview>(
+    `/api/feecalc/fee-templates/${templateId}/preview/?quantity=${encodeURIComponent(quantity || "0")}` +
+    `&discount_percentage=${encodeURIComponent(discount || "0")}`);
+
+export const repriceFee = (calcId: number, body: {
+  quantity?: string; discount_percentage?: string; fee_template?: number;
+}) => call<unknown>(`/api/feecalc/project-calculations/${calcId}/reprice/`,
+  { method: "POST", body: JSON.stringify(body) });

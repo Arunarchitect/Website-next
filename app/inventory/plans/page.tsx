@@ -28,7 +28,30 @@ const statusStyle: Record<string, string> = {
 };
 
 const fmtDate = (d: string | null) =>
-  d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
+  d
+    ? new Date(d).toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : "";
+
+function Chevron({ open }: { open: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      className={`h-4 w-4 transition-transform duration-150 ${open ? "rotate-180" : ""}`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M5 8l5 5 5-5" />
+    </svg>
+  );
+}
 
 export default function PlansPage() {
   const router = useRouter();
@@ -37,6 +60,9 @@ export default function PlansPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [newOpen, setNewOpen] = useState(false);
+
+  // ids whose details are hidden. Empty set = everything expanded.
+  const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
 
   const organisations = useMemo(() => {
     const m = new Map<number, string>();
@@ -49,10 +75,39 @@ export default function PlansPage() {
       .then(([pl, pr]) => {
         setPlans(pl);
         setProjects(pr);
+
+        // Start collapsed on phones so the list stays short; expanded on larger screens.
+        if (typeof window !== "undefined" && window.matchMedia("(max-width: 640px)").matches) {
+          setCollapsed(new Set(pl.map((p) => p.id)));
+        }
       })
       .catch((e) => setError(getApiErrorMessage(e, "Couldn’t load your plans.")))
       .finally(() => setLoading(false));
   }, []);
+
+  const toggle = (id: number) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+
+      return next;
+    });
+  };
+
+  const allCollapsed = plans.length > 0 && plans.every((p) => collapsed.has(p.id));
+
+  const collapseAll = () => {
+    setCollapsed(new Set(plans.map((p) => p.id)));
+  };
+
+  const expandAll = () => {
+    setCollapsed(new Set());
+  };
 
   async function create(v: PlanInput) {
     const plan = await createPlan(v);
@@ -61,9 +116,16 @@ export default function PlansPage() {
 
   async function remove(p: Plan) {
     if (!window.confirm(`Delete the plan "${p.name}"? Your inventory is not changed.`)) return;
+
     try {
       await deletePlan(p.id);
       setPlans((prev) => prev.filter((x) => x.id !== p.id));
+
+      setCollapsed((prev) => {
+        const next = new Set(prev);
+        next.delete(p.id);
+        return next;
+      });
     } catch (e) {
       setError(getApiErrorMessage(e, "Couldn’t delete the plan."));
     }
@@ -74,12 +136,22 @@ export default function PlansPage() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">Plans</h1>
-          <p className="text-sm text-slate-600">Trips, moves and events: what to take and what to buy.</p>
+          <p className="text-sm text-slate-600">
+            Trips, moves and events: what to take and what to buy.
+          </p>
         </div>
-        <div className="flex gap-2">
+
+        <div className="flex flex-wrap gap-2">
           <Link href="/inventory" className={ghostBtn}>
             Back to inventory
           </Link>
+
+          {plans.length > 0 && (
+            <button type="button" onClick={allCollapsed ? expandAll : collapseAll} className={ghostBtn}>
+              {allCollapsed ? "Expand all" : "Collapse all"}
+            </button>
+          )}
+
           <button onClick={() => setNewOpen(true)} className={primaryBtn}>
             New plan
           </button>
@@ -96,6 +168,7 @@ export default function PlansPage() {
       )}
 
       {loading && <p className="text-sm text-slate-500">Loading…</p>}
+
       {!loading && plans.length === 0 && (
         <p className="rounded border border-dashed border-slate-300 p-8 text-center text-sm text-slate-600">
           No plans yet. Create one for your next trip.
@@ -106,6 +179,9 @@ export default function PlansPage() {
         {plans.map((p) => {
           const pct = p.total_lines ? Math.round((p.done_lines / p.total_lines) * 100) : 0;
           const dates = [fmtDate(p.start_date), fmtDate(p.end_date)].filter(Boolean).join(" – ");
+          const open = !collapsed.has(p.id);
+          const detailsId = `plan-details-${p.id}`;
+
           return (
             <li key={p.id} className="rounded border border-slate-200 bg-white p-4">
               <div className="flex items-start justify-between gap-2">
@@ -115,35 +191,65 @@ export default function PlansPage() {
                 >
                   {p.name}
                 </Link>
-                <span className={`rounded px-2 py-0.5 text-xs ${statusStyle[p.status]}`}>
-                  {labelOf(PLAN_STATUSES, p.status)}
-                </span>
+
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className={`rounded px-2 py-0.5 text-xs ${statusStyle[p.status]}`}>
+                    {labelOf(PLAN_STATUSES, p.status)}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => toggle(p.id)}
+                    aria-expanded={open}
+                    aria-controls={detailsId}
+                    aria-label={open ? `Hide details for ${p.name}` : `Show details for ${p.name}`}
+                    className="-mr-1 rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                  >
+                    <Chevron open={open} />
+                  </button>
+                </div>
               </div>
-              <p className="mt-1 text-sm text-slate-600">
-                {labelOf(KINDS, p.kind)}
-                {dates && ` · ${dates}`}
-              </p>
-              <p className="mt-3 text-sm text-slate-800">
+
+              {/* Always visible: the one-line summary. */}
+              <p className="mt-1 text-sm text-slate-800">
                 {p.done_lines} of {p.total_lines} ready
                 {Number(p.est_total) > 0 && ` · to buy about ${money(p.est_total)}`}
               </p>
-              <div className="mt-1 h-1.5 overflow-hidden rounded bg-slate-100" aria-hidden="true">
-                <div className="h-full bg-slate-700" style={{ width: `${pct}%` }} />
-              </div>
-              <div className="mt-3 flex justify-end gap-3 text-sm">
-                <Link href={`/inventory/plans/${p.id}`} className="text-slate-700 underline">
-                  Open
-                </Link>
-                <button className="text-rose-700 underline" onClick={() => remove(p)}>
-                  Delete
-                </button>
-              </div>
+
+              {open && (
+                <div id={detailsId}>
+                  <p className="mt-1 text-sm text-slate-600">
+                    {labelOf(KINDS, p.kind)}
+                    {dates && ` · ${dates}`}
+                  </p>
+
+                  <div className="mt-2 h-1.5 overflow-hidden rounded bg-slate-100" aria-hidden="true">
+                    <div className="h-full bg-slate-700" style={{ width: `${pct}%` }} />
+                  </div>
+
+                  <div className="mt-3 flex justify-end gap-3 text-sm">
+                    <Link href={`/inventory/plans/${p.id}`} className="text-slate-700 underline">
+                      Open
+                    </Link>
+
+                    <button className="text-rose-700 underline" onClick={() => remove(p)}>
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              )}
             </li>
           );
         })}
       </ul>
 
-      {newOpen && <NewPlanDialog organisations={organisations} onCreate={create} onClose={() => setNewOpen(false)} />}
+      {newOpen && (
+        <NewPlanDialog
+          organisations={organisations}
+          onCreate={create}
+          onClose={() => setNewOpen(false)}
+        />
+      )}
     </main>
   );
 }

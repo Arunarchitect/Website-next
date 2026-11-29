@@ -5,7 +5,21 @@ import * as bill from "./billsApi";
 import * as fa from "./feeAdminApi";
 import { InstalmentBlock } from "./BillsTab";
 import { C } from "../feecalc/feeCalcTypes";
-import { Btn, Busy, Card, Field, ListSkeleton, Msg, Skeleton, StatusPill, errText, input, money } from "./ui";
+import {
+  Btn,
+  Busy,
+  Card,
+  Field,
+  ListSkeleton,
+  Msg,
+  Skeleton,
+  StatusPill,
+  errText,
+  input,
+  money,
+} from "./ui";
+
+import CompareMethods from "./CompareMethods";
 
 const n = (v: string | number | null | undefined) => Number(v ?? 0);
 const tidy = (m: string) => m.replace(/^\[['"]?/, "").replace(/['"]?\]$/, "");
@@ -247,7 +261,9 @@ export default function ProjectFeesTab({
         {projectId && calc !== undefined && editable && (
           <Card
             title={
-              calc ? "Draft fee — not yet confirmed" : "Set up this project's fee"
+              calc
+                ? "Draft fee — not yet confirmed"
+                : "Set up this project's fee"
             }
           >
             {tplsLoading ? (
@@ -260,7 +276,9 @@ export default function ProjectFeesTab({
                 </Btn>
               </div>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div
+                style={{ display: "flex", flexDirection: "column", gap: 12 }}
+              >
                 <div
                   style={{
                     display: "grid",
@@ -502,15 +520,29 @@ export default function ProjectFeesTab({
                       disabled={!!busy || !tpl || (changed && !stagesOk)}
                       onClick={reprice}
                     >
-                      {changed ? "Switch template & recalculate" : "Recalculate stages"}
+                      {changed
+                        ? "Switch template & recalculate"
+                        : "Recalculate stages"}
                     </Btn>
+                  </div>
+                  <div>
+                    <CompareMethods
+                      orgId={orgId}
+                      calcId={calc.id}
+                      currentTemplateId={calc.fee_template}
+                      currentType={savedTpl?.billing_type ?? "quantity_rate"}
+                      currentQuantity={calc.quantity}
+                      currentDiscount={calc.discount_percentage}
+                      currency={calc.currency}
+                      onApplied={load}
+                    />
                   </div>
 
                   {changed && (
                     <Msg>
                       Switching recreates the payment stages and the
-                      auto-generated deliverables from the new template. Check the
-                      quantity: its meaning may differ between templates.
+                      auto-generated deliverables from the new template. Check
+                      the quantity: its meaning may differ between templates.
                     </Msg>
                   )}
                   {changed && tpl && !stagesOk && (
@@ -533,9 +565,13 @@ export default function ProjectFeesTab({
                         padding: 12,
                       }}
                     >
-                      <div style={{ fontSize: 13, color: C.t2, marginBottom: 8 }}>
+                      <div
+                        style={{ fontSize: 13, color: C.t2, marginBottom: 8 }}
+                      >
                         New fee:{" "}
-                        <strong>{money(est.final, tpl?.currency ?? cur)}</strong>
+                        <strong>
+                          {money(est.final, tpl?.currency ?? cur)}
+                        </strong>
                       </div>
                       {stages.map((s) => (
                         <div
@@ -565,7 +601,9 @@ export default function ProjectFeesTab({
               )}
             </Card>
             <Card title="Payment stages">
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div
+                style={{ display: "flex", flexDirection: "column", gap: 10 }}
+              >
                 {insts.length === 0 && (
                   <div style={{ fontSize: 13, color: C.t3 }}>
                     No stages were generated for this fee.
