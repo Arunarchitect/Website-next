@@ -76,6 +76,60 @@ export function CompletionCheckbox({
   );
 }
 
+function countDescendants(node: ProcessNode): number {
+  let n = 0;
+  (node.children ?? []).forEach((c) => {
+    n += 1 + countDescendants(c);
+  });
+  return n;
+}
+
+type CollapseToggleProps = {
+  collapsed: boolean;
+  hiddenCount: number;
+  onToggle: () => void;
+};
+
+function CollapseToggle({ collapsed, hiddenCount, onToggle }: CollapseToggleProps) {
+  return (
+    <button
+      type="button"
+      aria-expanded={!collapsed}
+      aria-label={collapsed ? "Expand subprocesses" : "Collapse subprocesses"}
+      title={collapsed ? `Expand (${hiddenCount} hidden)` : "Collapse subprocesses"}
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation();
+        onToggle();
+      }}
+      style={{
+        flexShrink: 0,
+        height: "22px",
+        minWidth: "22px",
+        marginTop: "2px",
+        padding: collapsed ? "0 6px" : 0,
+        borderRadius: "6px",
+        border: "1.5px solid #B8C5D6",
+        background: "#FFFFFF",
+        color: "#4B5563",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: "3px",
+        fontSize: "10px",
+        fontWeight: 600,
+        lineHeight: 1,
+        cursor: "pointer",
+      }}
+    >
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {collapsed ? <path d="m9 18 6-6-6-6" /> : <path d="m6 9 6 6 6-6" />}
+      </svg>
+      {collapsed && <span>+{hiddenCount}</span>}
+    </button>
+  );
+}
+
 type ProcessContainerProps = {
   node: ProcessNode;
   level: number;
@@ -102,6 +156,10 @@ type ProcessContainerProps = {
   onOpenAssignPopup: (nodeId: string) => void;
   matchedNodeIds?: Set<string>;
   activeMatchId?: string | null;
+
+  /** Ids of parents whose subprocesses are hidden. UI-only, not saved. */
+  collapsedIds?: Set<string>;
+  onToggleCollapse?: (id: string) => void;
 };
 
 export function ProcessContainer({
@@ -125,6 +183,8 @@ export function ProcessContainer({
   onOpenAssignPopup,
   matchedNodeIds,
   activeMatchId,
+  collapsedIds,
+  onToggleCollapse,
 }: ProcessContainerProps) {
   const children = node.children ?? [];
   const layout = getLayout(level);
@@ -135,6 +195,11 @@ export function ProcessContainer({
   const isParent = children.length > 0;
   const isSearchMatch = matchedNodeIds?.has(node.id) ?? false;
   const isActiveSearchMatch = activeMatchId === node.id;
+
+  // Root is never collapsible.
+  const canCollapse = isParent && level > 0 && !!onToggleCollapse;
+  const isCollapsed = canCollapse && (collapsedIds?.has(node.id) ?? false);
+  const hiddenCount = isCollapsed ? countDescendants(node) : 0;
 
   const showValueHere = valuesVisible && inValueScope;
 
@@ -290,6 +355,14 @@ export function ProcessContainer({
           )}
           {node.label}
         </div>
+
+        {canCollapse && (
+          <CollapseToggle
+            collapsed={isCollapsed}
+            hiddenCount={hiddenCount}
+            onToggle={() => onToggleCollapse!(node.id)}
+          />
+        )}
       </div>
 
       {node.description && (
@@ -478,7 +551,7 @@ export function ProcessContainer({
         </div>
       )}
 
-      {children.length > 0 && (
+      {children.length > 0 && !isCollapsed && (
         <div
           style={{
             marginTop: "16px",
@@ -520,6 +593,8 @@ export function ProcessContainer({
                 onOpenAssignPopup={onOpenAssignPopup}
                 matchedNodeIds={matchedNodeIds}
                 activeMatchId={activeMatchId}
+                collapsedIds={collapsedIds}
+                onToggleCollapse={onToggleCollapse}
               />
             );
           })}
