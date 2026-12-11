@@ -13,8 +13,11 @@ const INPUT_LABEL: Record<api.BillingType, string> = {
 };
 const TYPES: api.BillingType[] = ["quantity_rate", "percentage", "hourly"];
 
+// false for templates with no stages (total 0) or a split other than 100%
+const isComplete = (t: api.FeeTemplate) => Math.abs(Number(t.total_stage_percentage) - 100) < 0.005;
+
 export default function CompareMethods({ orgId, calcId, currentTemplateId, currentType, currentQuantity,
-  currentDiscount, currency, onApplied }: {
+  currentDiscount, onApplied }: {
   orgId: number; calcId: number; currentTemplateId: number; currentType: api.BillingType;
   currentQuantity: string | number; currentDiscount: string | number; currency: string;
   onApplied: () => void;
@@ -29,6 +32,8 @@ export default function CompareMethods({ orgId, calcId, currentTemplateId, curre
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [current, setCurrent] = useState<number | null>(null);
+  const [showIncomplete, setShowIncomplete] = useState(false);
+  const [highFirst, setHighFirst] = useState(true);
 
   async function compare() {
     setBusy(true); setErr(null);
@@ -41,8 +46,8 @@ export default function CompareMethods({ orgId, calcId, currentTemplateId, curre
         catch (e) { return { t, p: null, err: errText(e) }; }
       }));
       setRows(out);
-      setCurrent(out.find((r) => r.t.id === currentTemplateId)?.p
-        ? Number(out.find((r) => r.t.id === currentTemplateId)!.p!.final_fee) : null);
+      const cur = out.find((r) => r.t.id === currentTemplateId)?.p;
+      setCurrent(cur ? Number(cur.final_fee) : null);
     } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
   }
 
@@ -57,10 +62,20 @@ export default function CompareMethods({ orgId, calcId, currentTemplateId, curre
     } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
   }
 
-  if (!open) return <Btn onClick={() => { setOpen(true); }}>Compare methods</Btn>;
+  if (!open) return <Btn onClick={() => setOpen(true)}>Compare methods</Btn>;
 
   const th: React.CSSProperties = { textAlign: "left", fontSize: 11.5, color: C.t3, fontWeight: 700, padding: "6px 8px", whiteSpace: "nowrap" };
   const td: React.CSSProperties = { fontSize: 13, color: C.t2, padding: "8px", borderTop: `1px solid ${C.border}`, verticalAlign: "top" };
+
+  const incompleteCount = rows.filter((r) => r.t.id !== currentTemplateId && !isComplete(r.t)).length;
+  const visible = rows
+    .filter((r) => showIncomplete || r.t.id === currentTemplateId || isComplete(r.t))
+    .sort((a, b) => {
+      // rows without a fee always go last
+      if (!a.p || !b.p) return Number(!a.p) - Number(!b.p);
+      const d = Number(a.p.final_fee) - Number(b.p.final_fee);
+      return highFirst ? -d : d;
+    });
 
   return (
     <Card title="Compare fee methods" right={<Btn onClick={() => setOpen(false)}>Close</Btn>}>
@@ -76,8 +91,19 @@ export default function CompareMethods({ orgId, calcId, currentTemplateId, curre
             onChange={(e) => setDisc(e.target.value)} style={input} />
         </Field>
       </div>
-      <div style={{ margin: "10px 0" }}>
+      <div style={{ margin: "10px 0", display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
         <Btn kind="primary" disabled={busy} onClick={compare}>{busy ? "Working…" : rows.length ? "Refresh comparison" : "Compare"}</Btn>
+        {rows.length > 0 && (
+          <Btn onClick={() => setHighFirst((v) => !v)}>
+            {highFirst ? "Fee: high → low" : "Fee: low → high"}
+          </Btn>
+        )}
+        {incompleteCount > 0 && (
+          <label style={{ fontSize: 13, color: C.t2 }}>
+            <input type="checkbox" name="show_incomplete" checked={showIncomplete}
+              onChange={(e) => setShowIncomplete(e.target.checked)} /> Show incomplete templates ({incompleteCount})
+          </label>
+        )}
       </div>
       {err && <Msg>{err}</Msg>}
 
@@ -86,12 +112,11 @@ export default function CompareMethods({ orgId, calcId, currentTemplateId, curre
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
             <thead><tr>
               <th style={th}>Template</th><th style={th}>Rate</th><th style={th}>Base fee</th>
-              <th style={th}>Final fee</th><th style={th}>vs current</th><th style={th}>Stage split</th><th style={th} />
+              <th style={th}>Final fee {highFirst ? "↓" : "↑"}</th><th style={th}>vs current</th><th style={th}>Stage split</th><th style={th} />
             </tr></thead>
             <tbody>
-              {rows.map(({ t, p, err: rowErr }) => {
+              {visible.map(({ t, p, err: rowErr }) => {
                 const isCur = t.id === currentTemplateId;
-                const pctOk = Number(t.total_stage_percentage) === 100;
                 const final = p ? Number(p.final_fee) : null;
                 const diff = final !== null && current !== null ? final - current : null;
                 return (
@@ -112,7 +137,7 @@ export default function CompareMethods({ orgId, calcId, currentTemplateId, curre
                       <td style={{ ...td, color: C.t4 }} colSpan={5}>{rowErr}</td>
                     )}
                     <td style={td}>
-                      {!isCur && p && (pctOk
+                      {!isCur && p && (isComplete(t)
                         ? <Btn kind="primary" disabled={busy} onClick={() => select(t)}>Use this</Btn>
                         : <span style={{ fontSize: 11.5, color: C.red }}>stages ≠ 100%</span>)}
                     </td>

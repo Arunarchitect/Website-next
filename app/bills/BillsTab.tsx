@@ -157,7 +157,7 @@ function NewBillForm({ inst, templates, onDone }: { inst: api.Instalment; templa
           <Field label="Template" htmlFor={`${id}-tpl`}>
             <select id={`${id}-tpl`} name="template" value={tpl} onChange={(e) => setTpl(e.target.value)} style={input}>
               <option value="">Select…</option>
-              {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              {templates.filter((t) => t.is_active !== false).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           </Field>
         ) : (

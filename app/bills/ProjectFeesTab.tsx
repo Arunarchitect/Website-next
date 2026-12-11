@@ -86,12 +86,16 @@ export default function ProjectFeesTab({
       .catch(() => setBillTpls([]));
   }, [orgId]);
 
-  // refresh templates each time this tab is shown again (e.g. after creating one)
+  // refresh templates each time this tab is shown again
   useEffect(() => {
-    if (active)
-      fa.fetchFeeTemplates(orgId)
-        .then(setTpls)
-        .catch(() => {});
+    if (!active) return;
+    fa.fetchFeeTemplates(orgId)
+      .then(setTpls)
+      .catch(() => {});
+    bill
+      .fetchTemplates(orgId)
+      .then(setBillTpls)
+      .catch(() => {});
   }, [active, orgId]);
 
   const load = useCallback((): Promise<void> => {
@@ -614,7 +618,7 @@ export default function ProjectFeesTab({
                     key={i.id}
                     inst={i}
                     cur={calc.currency}
-                    templates={billTpls}
+                    templates={billTpls.filter((t) => t.is_active !== false)}
                     onChanged={load}
                   />
                 ))}
