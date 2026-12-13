@@ -36,7 +36,9 @@ export default function MainAdminPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [organisations, setOrganisations] = useState<Organisation[]>([]);
-  const [selectedOrganisation, setSelectedOrganisation] = useState<number | null>(null);
+  const [selectedOrganisation, setSelectedOrganisation] = useState<
+    number | null
+  >(null);
   const [issueStats, setIssueStats] = useState<DashboardStats>({
     open: 0,
     inProgress: 0,
@@ -56,7 +58,8 @@ export default function MainAdminPage() {
 
   // --- Areacalc role (controls visibility of areacalc-related links) -------
   const [areacalcRole, setAreacalcRole] = useState<string | null>(null);
-  const canAccessAreacalc = areacalcRole === "admin" || areacalcRole === "member";
+  const canAccessAreacalc =
+    areacalcRole === "admin" || areacalcRole === "member";
 
   // Verify the user is an admin (same rules as the login redirect)
   useEffect(() => {
@@ -71,7 +74,10 @@ export default function MainAdminPage() {
           return;
         }
         if (!isAdmin) {
-          console.log("[admin page] not admin -> redirecting to", NON_ADMIN_REDIRECT);
+          console.log(
+            "[admin page] not admin -> redirecting to",
+            NON_ADMIN_REDIRECT,
+          );
           router.replace(NON_ADMIN_REDIRECT);
           return;
         }
@@ -133,7 +139,9 @@ export default function MainAdminPage() {
         setLoading(true);
         setError(null);
 
-        const stats = await getDashboardStats(selectedOrganisation ?? undefined);
+        const stats = await getDashboardStats(
+          selectedOrganisation ?? undefined,
+        );
         setIssueStats(stats);
       } catch (err) {
         console.error("Error fetching issue stats:", err);
@@ -196,10 +204,10 @@ export default function MainAdminPage() {
   const hasOpenIssues = issueStats.open > 0;
 
   const visibleTools = tools.filter(
-    (tool) => tool.key !== "areacalc" || canAccessAreacalc
+    (tool) => tool.key !== "areacalc" || canAccessAreacalc,
   );
   const visibleQuickLinks = quickLinks.filter(
-    (link) => link.href !== "/tools/areacalc" || canAccessAreacalc
+    (link) => link.href !== "/tools/areacalc" || canAccessAreacalc,
   );
 
   // ---------------------------------------------------------------------------
@@ -252,6 +260,10 @@ export default function MainAdminPage() {
             <i className="ti ti-calculator" aria-hidden="true" />
             <span>Estimate</span>
           </Link>
+          <Link href="/ifcmodels" className="admin-nav-link">
+            <i className="ti ti-cube" aria-hidden="true" />
+            <span>BIM models</span>
+          </Link>
         </nav>
       </header>
 
@@ -291,7 +303,8 @@ export default function MainAdminPage() {
             ))}
           </select>
           <span className="org-count">
-            {organisations.length} organisation{organisations.length > 1 ? "s" : ""}
+            {organisations.length} organisation
+            {organisations.length > 1 ? "s" : ""}
           </span>
         </div>
       )}
@@ -302,7 +315,13 @@ export default function MainAdminPage() {
         <div className="no-issues">
           <i className="ti ti-building" />
           <p>You are not a member of any organisation.</p>
-          <p style={{ fontSize: "13px", marginTop: "4px", color: "var(--slate)" }}>
+          <p
+            style={{
+              fontSize: "13px",
+              marginTop: "4px",
+              color: "var(--slate)",
+            }}
+          >
             Please contact an administrator to be added to an organisation.
           </p>
         </div>
@@ -315,18 +334,28 @@ export default function MainAdminPage() {
                 href="/issues"
                 className={`dash-stat-card ${hasOpenIssues ? "stat-card-open-issues" : ""}`}
               >
-                <i className="ti ti-alert-circle stat-icon" aria-hidden="true" />
+                <i
+                  className="ti ti-alert-circle stat-icon"
+                  aria-hidden="true"
+                />
                 <div>
                   <p className="stat-label">Open Issues</p>
-                  <p className="stat-value">{loading ? "—" : issueStats.open}</p>
+                  <p className="stat-value">
+                    {loading ? "—" : issueStats.open}
+                  </p>
                 </div>
               </Link>
 
-              <Link href="/issues" className="dash-stat-card stat-card-resolved-issues">
+              <Link
+                href="/issues"
+                className="dash-stat-card stat-card-resolved-issues"
+              >
                 <i className="ti ti-check stat-icon" aria-hidden="true" />
                 <div>
                   <p className="stat-label">Resolved Issues</p>
-                  <p className="stat-value">{loading ? "—" : issueStats.resolved}</p>
+                  <p className="stat-value">
+                    {loading ? "—" : issueStats.resolved}
+                  </p>
                 </div>
               </Link>
             </div>
@@ -337,10 +366,15 @@ export default function MainAdminPage() {
                 upcomingMeetingsCount > 0 ? "dash-meetings-card-active" : ""
               }`}
             >
-              <i className="ti ti-calendar-event stat-icon" aria-hidden="true" />
+              <i
+                className="ti ti-calendar-event stat-icon"
+                aria-hidden="true"
+              />
               <div>
                 <p className="stat-label">Upcoming Meetings</p>
-                <p className="stat-value">{loadingMeetings ? "—" : upcomingMeetingsCount}</p>
+                <p className="stat-value">
+                  {loadingMeetings ? "—" : upcomingMeetingsCount}
+                </p>
               </div>
             </Link>
           </div>
@@ -364,7 +398,9 @@ export default function MainAdminPage() {
                   <div className="tool-info">
                     <div className="tool-header">
                       <span className="tool-label">{tool.label}</span>
-                      <span className={`tool-tag tool-tag-${tool.tagColor}`}>{tool.tag}</span>
+                      <span className={`tool-tag tool-tag-${tool.tagColor}`}>
+                        {tool.tag}
+                      </span>
                     </div>
                     <p className="tool-description">{tool.description}</p>
                   </div>

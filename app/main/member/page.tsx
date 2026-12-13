@@ -49,7 +49,9 @@ export default function MemberDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [organisations, setOrganisations] = useState<Organisation[]>([]);
-  const [selectedOrganisation, setSelectedOrganisation] = useState<number | null>(null);
+  const [selectedOrganisation, setSelectedOrganisation] = useState<
+    number | null
+  >(null);
   const [issueStats, setIssueStats] = useState<DashboardStats>({
     open: 0,
     inProgress: 0,
@@ -103,7 +105,9 @@ export default function MemberDashboardPage() {
         setLoading(true);
         setError(null);
 
-        const stats = await getDashboardStats(selectedOrganisation ?? undefined);
+        const stats = await getDashboardStats(
+          selectedOrganisation ?? undefined,
+        );
         setIssueStats(stats);
       } catch (err) {
         console.error("Error fetching issue stats:", err);
@@ -129,7 +133,7 @@ export default function MemberDashboardPage() {
       try {
         const issues = await getMyAssignedIssues(
           selectedOrganisation ?? undefined,
-          currentUser.id
+          currentUser.id,
         );
         setAssignedToMe(issues);
       } catch (err) {
@@ -150,9 +154,16 @@ export default function MemberDashboardPage() {
         const meetings: Meeting[] = await getUpcomingMeetings(7);
 
         console.log("🗓️ raw meetings (member):", meetings);
-        console.log("🗓️ organisationId values:", meetings.map(m => m.organisationId));
-        console.log("🗓️ selectedOrganisation:", selectedOrganisation, typeof selectedOrganisation);
-        
+        console.log(
+          "🗓️ organisationId values:",
+          meetings.map((m) => m.organisationId),
+        );
+        console.log(
+          "🗓️ selectedOrganisation:",
+          selectedOrganisation,
+          typeof selectedOrganisation,
+        );
+
         const scoped = selectedOrganisation
           ? meetings.filter((m) => m.organisationId === selectedOrganisation)
           : meetings;
@@ -224,6 +235,10 @@ export default function MemberDashboardPage() {
             <i className="ti ti-package" aria-hidden="true" />
             <span>Products</span>
           </Link>
+          <Link href="/ifcmodels" className="member-nav-link">
+            <i className="ti ti-cube" aria-hidden="true" />
+            <span>BIM models</span>
+          </Link>
         </nav>
       </header>
 
@@ -273,7 +288,8 @@ export default function MemberDashboardPage() {
             ))}
           </select>
           <span className="org-count">
-            {organisations.length} organisation{organisations.length > 1 ? "s" : ""}
+            {organisations.length} organisation
+            {organisations.length > 1 ? "s" : ""}
           </span>
         </div>
       )}
@@ -284,7 +300,13 @@ export default function MemberDashboardPage() {
         <div className="no-issues">
           <i className="ti ti-building" />
           <p>You are not a member of any organisation.</p>
-          <p style={{ fontSize: "13px", marginTop: "4px", color: "var(--slate)" }}>
+          <p
+            style={{
+              fontSize: "13px",
+              marginTop: "4px",
+              color: "var(--slate)",
+            }}
+          >
             Please contact an administrator to be added to an organisation.
           </p>
         </div>
@@ -297,18 +319,28 @@ export default function MemberDashboardPage() {
                 href="/issues"
                 className={`dash-stat-card ${hasOpenIssues ? "stat-card-open-issues" : ""}`}
               >
-                <i className="ti ti-alert-circle stat-icon" aria-hidden="true" />
+                <i
+                  className="ti ti-alert-circle stat-icon"
+                  aria-hidden="true"
+                />
                 <div>
                   <p className="stat-label">Open Issues</p>
-                  <p className="stat-value">{loading ? "—" : issueStats.open}</p>
+                  <p className="stat-value">
+                    {loading ? "—" : issueStats.open}
+                  </p>
                 </div>
               </Link>
 
-              <Link href="/issues" className="dash-stat-card stat-card-resolved-issues">
+              <Link
+                href="/issues"
+                className="dash-stat-card stat-card-resolved-issues"
+              >
                 <i className="ti ti-check stat-icon" aria-hidden="true" />
                 <div>
                   <p className="stat-label">Resolved Issues</p>
-                  <p className="stat-value">{loading ? "—" : issueStats.resolved}</p>
+                  <p className="stat-value">
+                    {loading ? "—" : issueStats.resolved}
+                  </p>
                 </div>
               </Link>
             </div>
@@ -319,10 +351,15 @@ export default function MemberDashboardPage() {
                 upcomingMeetingsCount > 0 ? "dash-meetings-card-active" : ""
               }`}
             >
-              <i className="ti ti-calendar-event stat-icon" aria-hidden="true" />
+              <i
+                className="ti ti-calendar-event stat-icon"
+                aria-hidden="true"
+              />
               <div>
                 <p className="stat-label">Upcoming Meetings</p>
-                <p className="stat-value">{loadingMeetings ? "—" : upcomingMeetingsCount}</p>
+                <p className="stat-value">
+                  {loadingMeetings ? "—" : upcomingMeetingsCount}
+                </p>
               </div>
             </Link>
           </div>
@@ -355,13 +392,20 @@ export default function MemberDashboardPage() {
             <>
               <div className="section-label">
                 <span>Assigned to Me</span>
-                <Link href="/issues?assigned=true" className="section-label-link">
+                <Link
+                  href="/issues?assigned=true"
+                  className="section-label-link"
+                >
                   View all →
                 </Link>
               </div>
               <div className="issues-grid">
                 {assignedToMe.slice(0, 3).map((issue) => (
-                  <Link key={issue.id} href="/issues" className="issue-card assigned-card">
+                  <Link
+                    key={issue.id}
+                    href="/issues"
+                    className="issue-card assigned-card"
+                  >
                     <div className="issue-left">
                       <div
                         className="issue-priority-badge"
@@ -371,7 +415,9 @@ export default function MemberDashboardPage() {
                         <div className="issue-header">
                           <span className="issue-id">#{issue.id}</span>
                           <h3 className="issue-title">{issue.title}</h3>
-                          <span className={`issue-domain-badge issue-domain-${issue.domain}`}>
+                          <span
+                            className={`issue-domain-badge issue-domain-${issue.domain}`}
+                          >
                             {isBimIssue(issue) ? "BCF" : "Design"}
                           </span>
                         </div>
@@ -389,7 +435,10 @@ export default function MemberDashboardPage() {
                           </span>
                           <span
                             className="issue-meta-item"
-                            style={{ color: getPriorityColor(issue.priority), fontWeight: 500 }}
+                            style={{
+                              color: getPriorityColor(issue.priority),
+                              fontWeight: 500,
+                            }}
                           >
                             <i className="ti ti-flag" aria-hidden="true" />
                             {normalizePriority(issue.priority)}
@@ -398,8 +447,13 @@ export default function MemberDashboardPage() {
                       </div>
                     </div>
                     <div className="issue-right">
-                      <span className="issue-timestamp">{formatTimestamp(issue.created)}</span>
-                      <i className="ti ti-chevron-right issue-arrow" aria-hidden="true" />
+                      <span className="issue-timestamp">
+                        {formatTimestamp(issue.created)}
+                      </span>
+                      <i
+                        className="ti ti-chevron-right issue-arrow"
+                        aria-hidden="true"
+                      />
                     </div>
                   </Link>
                 ))}
@@ -419,7 +473,9 @@ export default function MemberDashboardPage() {
                   <div className="tool-info">
                     <div className="tool-header">
                       <span className="tool-label">{tool.label}</span>
-                      <span className={`tool-tag tool-tag-${tool.tagColor}`}>{tool.tag}</span>
+                      <span className={`tool-tag tool-tag-${tool.tagColor}`}>
+                        {tool.tag}
+                      </span>
                     </div>
                     <p className="tool-description">{tool.description}</p>
                   </div>
@@ -435,7 +491,10 @@ export default function MemberDashboardPage() {
                   >
                     <i className="ti ti-external-link" aria-hidden="true" />
                   </a>
-                  <button onClick={() => router.push(tool.href)} className="tool-btn tool-btn-go">
+                  <button
+                    onClick={() => router.push(tool.href)}
+                    className="tool-btn tool-btn-go"
+                  >
                     Go
                     <i className="ti ti-arrow-right" aria-hidden="true" />
                   </button>
@@ -449,7 +508,11 @@ export default function MemberDashboardPage() {
           <div className="quick-links-grid">
             {quickLinks.map((link) => (
               <Link key={link.label} href={link.href} className="quick-link">
-                <i className="ti ti-pencil" aria-hidden="true" style={{ display: "none" }} />
+                <i
+                  className="ti ti-pencil"
+                  aria-hidden="true"
+                  style={{ display: "none" }}
+                />
                 <i className={`ti ${link.icon}`} aria-hidden="true" />
                 {link.label}
               </Link>

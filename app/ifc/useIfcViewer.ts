@@ -280,6 +280,33 @@ export function useIfcViewer(file: File) {
         a.name.localeCompare(b.name, undefined, { numeric: true }),
       );
 
+      if (DEBUG) {
+        const seen = new Set<string>();
+        const wanted = [
+          "GF WALL",
+          "NORTH SECTION",
+          "FRONT ELEVATION",
+          "GF CEILING LEVELS",
+        ];
+        const picks = drawingDefs.filter((d) => {
+          const byName = wanted.some((w) => d.name.toUpperCase().includes(w));
+          const firstOfTarget = !seen.has(d.target);
+          seen.add(d.target);
+          return byName || firstOfTarget;
+        });
+        const dump = picks.map((d) => ({
+          name: d.name,
+          target: d.target,
+          psets: extractPropertiesOnDemand(store, d.id).map((s) => ({
+            set: s.name,
+            props: Object.fromEntries(
+              s.properties.map((p) => [p.name, p.value]),
+            ),
+          })),
+        }));
+        console.log("DRAWING DUMP", JSON.stringify(dump, null, 2));
+      }
+
       type DrawingCam = { pos: V3; dir: V3; target: string };
       const drawingCams = new Map<number, DrawingCam>();
       const shift = readShift(result);

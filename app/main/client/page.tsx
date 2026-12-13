@@ -24,7 +24,10 @@ export default function DashClientPage() {
     const verify = async () => {
       const result = await checkClientAccess();
       if (!result.allowed) {
-        console.log("[client page] not a client -> redirecting to", result.redirectTo);
+        console.log(
+          "[client page] not a client -> redirecting to",
+          result.redirectTo,
+        );
         router.replace(result.redirectTo);
       } else {
         setAuthorized(true);
@@ -44,10 +47,10 @@ export default function DashClientPage() {
         ]);
         setCurrentUser(user);
         setAreacalcRole(role);
-        console.log('👤 Client user:', user?.email);
-        console.log('📐 Areacalc role:', role);
+        console.log("👤 Client user:", user?.email);
+        console.log("📐 Areacalc role:", role);
       } catch (error) {
-        console.error('Error fetching user data:', error);
+        console.error("Error fetching user data:", error);
       } finally {
         setLoading(false);
       }
@@ -56,14 +59,14 @@ export default function DashClientPage() {
   }, [authorized]);
 
   const getDisplayName = (): string => {
-    if (!currentUser) return 'Guest';
-    return currentUser.full_name || currentUser.email || 'Client';
+    if (!currentUser) return "Guest";
+    return currentUser.full_name || currentUser.email || "Client";
   };
 
   const getInitials = (): string => {
-    if (!currentUser) return '?';
-    const name = currentUser.full_name || currentUser.email || 'Client';
-    const parts = name.split(' ');
+    if (!currentUser) return "?";
+    const name = currentUser.full_name || currentUser.email || "Client";
+    const parts = name.split(" ");
     if (parts.length >= 2) {
       return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
     }
@@ -72,9 +75,9 @@ export default function DashClientPage() {
 
   const getGreeting = (): string => {
     const hour = new Date().getHours();
-    if (hour < 12) return 'Good morning';
-    if (hour < 17) return 'Good afternoon';
-    return 'Good evening';
+    if (hour < 12) return "Good morning";
+    if (hour < 17) return "Good afternoon";
+    return "Good evening";
   };
 
   // Nothing from the portal renders until access is verified.
@@ -99,12 +102,16 @@ export default function DashClientPage() {
           <span className="client-brand-text">Client Portal</span>
         </div>
         <nav className="client-nav">
-          {areacalcRole && areacalcRole !== 'anonymous' && (
+          {areacalcRole && areacalcRole !== "anonymous" && (
             <Link href="/tools/areacalc" className="client-nav-link">
               <i className="ti ti-ruler-measure" aria-hidden="true" />
               <span>Areacalc</span>
             </Link>
           )}
+          <Link href="/ifcmodels" className="client-nav-link">
+            <i className="ti ti-cube" aria-hidden="true" />
+            <span>BIM models</span>
+          </Link>
           <span className="client-role-badge">
             <i className="ti ti-shield" aria-hidden="true" />
             Client
@@ -136,7 +143,7 @@ export default function DashClientPage() {
               <i className="ti ti-shield" />
               Client Access
             </span>
-            {areacalcRole && areacalcRole !== 'anonymous' && (
+            {areacalcRole && areacalcRole !== "anonymous" && (
               <span className="user-role-badge-areacalc">
                 <i className="ti ti-calculator" />
                 Areacalc: {areacalcRole}
@@ -201,7 +208,23 @@ export default function DashClientPage() {
               <div className="client-section-info">
                 <p className="client-section-label">Estimate</p>
                 <p className="client-section-description">
-                  View cost estimates for your projects and download them as PDF.
+                  View cost estimates for your projects and download them as
+                  PDF.
+                </p>
+              </div>
+              <span className="client-product-btn-go">
+                Go
+                <i className="ti ti-arrow-right" aria-hidden="true" />
+              </span>
+            </Link>
+            <Link href="/ifcmodels" className="client-product-card">
+              <div className="client-section-icon-wrapper">
+                <i className="ti ti-cube" aria-hidden="true" />
+              </div>
+              <div className="client-section-info">
+                <p className="client-section-label">BIM models</p>
+                <p className="client-section-description">
+                  View and download the 3D models for your projects.
                 </p>
               </div>
               <span className="client-product-btn-go">
