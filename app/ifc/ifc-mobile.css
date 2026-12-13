@@ -1,0 +1,50 @@
+/* Phone layout. Import after ifc.css. */
+.ifc-mbar { position: absolute; left: 10px; top: 180px; z-index: 5; display: flex; flex-direction: column; gap: 4px; padding: 4px; }
+.ifc-search { width: 100%; box-sizing: border-box; min-height: 40px; padding: 0 12px; font-size: 16px; color: #eee; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); border-radius: 10px; }
+.ifc-gtitle { font-size: 12px; color: #aaa; margin-bottom: 6px; }
+.ifc-drawings { max-height: 70%; overflow: auto; }
+
+@media (max-width: 700px) {
+  /* --dock is the space taken by the bottom toolbar. */
+  .ifc-canvas-wrap { --dock: calc(62px + env(safe-area-inset-bottom, 0px)); }
+
+  /* Top: navigation modes, then help and status, then measure tools. */
+  .ifc-modes { top: 8px; left: 8px; right: 8px; }
+  .ifc-mode { flex: 1; padding: 0; }
+  .ifc-caption { top: 64px; left: 8px; font-size: 0; text-shadow: none; }
+  .ifc-help-btn { width: 32px; height: 32px; }
+  .ifc-chip { top: 64px; left: auto; right: 8px; min-height: 32px; }
+  .ifc-chip.ifc-speed { left: 48px; right: auto; }
+  .ifc-chip.ifc-chip2 { top: 104px; }
+  .ifc-toast { top: 140px; }
+
+  .ifc-mbar { top: 104px; left: 8px; width: fit-content; max-width: calc(100% - 72px); flex-direction: row; flex-wrap: wrap; }
+  .ifc-mbar .ifc-act { flex: 0 0 auto; min-height: 36px; }
+
+  /* Right edge: home and zoom buttons. Pinch also zooms. */
+  .ifc-zoom { right: 8px; top: 150px; transform: none; padding: 5px; }
+  .ifc-zoom input[type="range"] { display: none; }
+
+  /* Bottom toolbar. It stays above the menu backdrop, so you can switch menus directly. */
+  .ifc-menus { top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); left: 8px; right: 8px; gap: 6px; z-index: 22; }
+  .ifc-round { flex: 1; width: auto; min-width: 0; }
+
+  /* Stacked above the toolbar: selection bar, then movement controls. */
+  .ifc-selbar { left: 8px; right: 8px; bottom: var(--dock); max-width: none; }
+  .ifc-joy, .ifc-joy.lift { width: 100px; height: 100px; left: 12px; bottom: calc(var(--dock) + 8px); }
+  .ifc-joy-knob { width: 42px; height: 42px; }
+  .ifc-vert, .ifc-vert.lift { left: auto; right: 12px; bottom: calc(var(--dock) + 8px); }
+  .ifc-canvas-wrap:has(.ifc-selbar) :is(.ifc-joy, .ifc-vert) { bottom: calc(var(--dock) + 106px); }
+  .ifc-hint { bottom: var(--dock); max-width: calc(100% - 16px); }
+
+  /* Panels open upwards from the toolbar. */
+  .ifc-backdrop { z-index: 20; background: rgba(0,0,0,.3); }
+  .ifc-pop { z-index: 21; top: auto; bottom: var(--dock); left: 8px; right: 8px; width: auto; max-height: 60%; overflow: auto; }
+  .ifc-sheet { left: 8px; right: 8px; bottom: var(--dock); max-height: 45%; border-radius: 16px; }
+  .ifc-secbar, .ifc-secbar.lift { left: 8px; right: 8px; bottom: var(--dock); max-width: none; max-height: 45%; }
+
+  /* Only one bottom panel at a time. */
+  .ifc-canvas-wrap:has(.ifc-sheet, .ifc-secbar, .ifc-pop) :is(.ifc-joy, .ifc-vert, .ifc-selbar, .ifc-hint) { display: none; }
+  .ifc-canvas-wrap:has(.ifc-sheet, .ifc-pop) :is(.ifc-zoom, .ifc-mbar) { display: none; }
+  .ifc-canvas-wrap:has(.ifc-mbar .ifc-act.on:first-child) .ifc-selbar { display: none; }
+}

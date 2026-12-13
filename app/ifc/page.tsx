@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import "./ifc.css";
+import "./ifc-mobile.css";
 
 const IfcViewer = dynamic(() => import("./IfcViewer"), { ssr: false });
 
