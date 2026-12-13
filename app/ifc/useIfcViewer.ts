@@ -5,6 +5,10 @@ import { IfcParser, extractPropertiesOnDemand } from "@ifc-lite/parser";
 import { GeometryProcessor } from "@ifc-lite/geometry";
 import { Renderer } from "@ifc-lite/renderer";
 import { createMeasure } from "./measure";
+import { createWalker } from "./walk";
+import { createMotion } from "./motion";
+import { createArWalk } from "./arwalk";
+import { createCapture } from "./capture";
 import {
   add,
   asBox,
@@ -58,11 +62,11 @@ export function useIfcViewer(file: File) {
   const hostRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<Api | null>(null);
   const modeRef = useRef<Mode>("orbit");
-  const speedRef = useRef(1);
+  const speedRef = useRef(0);
   const sectionRef = useRef<SectionState>(SECTION_DEFAULT);
 
   const [mode, setModeState] = useState<Mode>("orbit");
-  const [speedIdx, setSpeedIdx] = useState(1);
+  const [speedIdx, setSpeedIdx] = useState(0);
   const [panel, setPanel] = useState<Panel>(null);
   const [progress, setProgress] = useState<{
     label: string;
@@ -78,7 +82,7 @@ export function useIfcViewer(file: File) {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [layers, setLayers] = useState<Record<LayerKey, boolean>>({
     openings: false,
-    spaces: true,
+    spaces: false,
     types: false,
   });
   const [counts, setCounts] = useState<Record<LayerKey, number>>({
@@ -216,7 +220,7 @@ export function useIfcViewer(file: File) {
       };
       const layerShow: Record<LayerKey, boolean> = {
         openings: false,
-        spaces: true,
+        spaces: false,
         types: false,
       };
       if (DEBUG) {
@@ -374,6 +378,7 @@ export function useIfcViewer(file: File) {
         applyPose(add(s.p, m), add(s.t, m));
       };
       const panBy = (dx: number, dy: number) => {
+        if (modeRef.current === "walk") return;
         if (dx === 0 && dy === 0) return;
         if (libPan === "ok") return camera.pan(dx, dy);
         if (libPan === "unknown") {
@@ -405,6 +410,7 @@ export function useIfcViewer(file: File) {
         applyPose(add(s.t, mul(off, nd / d)), s.t);
       };
       const zoomBy = (delta: number, cx: number, cy: number) => {
+        if (modeRef.current === "walk") return;
         if (delta === 0) return;
         const r = canvas.getBoundingClientRect();
         if (libZoom === "ok")
@@ -508,6 +514,37 @@ export function useIfcViewer(file: File) {
         signal,
       );
 
+      // Things you can walk through: doors, drawings, voids, spaces and type definitions.
+      const passable = [
+        ...idsOfTypes(store, [
+          "IFCDOOR",
+          "IfcDoor",
+          "IFCDOORSTANDARDCASE",
+          "IfcDoorStandardCase",
+          "IFCANNOTATION",
+          "IfcAnnotation",
+        ]),
+        ...layerIds.openings,
+        ...layerIds.spaces,
+        ...layerIds.types,
+      ];
+      const walker = createWalker(
+        scene,
+        camera,
+        () => new Set([...passable, ...hiddenIds]),
+        host,
+        signal,
+      );
+      const motion = createMotion(
+        host,
+        camera,
+        () => modeRef.current,
+        say,
+        signal,
+      );
+      const ar = createArWalk(host, camera, () => modeRef.current, say, signal);
+      const photo = createCapture(host, canvas, renderer, say, signal);
+
       let last = performance.now(); // already there
       const draw = () => {
         const now = performance.now();
@@ -527,6 +564,8 @@ export function useIfcViewer(file: File) {
             canvas.clientWidth / 2,
             canvas.clientHeight / 2,
           );
+        ar.update();
+        if (!ar.active) motion.update();
         if (modeRef.current === "walk" || modeRef.current === "fly") {
           const kx = (keys.has("d") ? 1 : 0) - (keys.has("a") ? 1 : 0);
           const ky = (keys.has("w") ? 1 : 0) - (keys.has("s") ? 1 : 0);
@@ -536,8 +575,11 @@ export function useIfcViewer(file: File) {
           const mx = clamp(moveX + kx, -1, 1);
           const my = clamp(moveY + ky, -1, 1);
           const mv = modeRef.current === "fly" ? clamp(moveV + kv, -1, 1) : 0;
-          if (mx !== 0 || my !== 0 || mv !== 0) {
-            anim = null;
+          if (mx !== 0 || my !== 0 || mv !== 0) anim = null;
+          if (ar.active) ar.nudge(mx, my, mv, dtSec);
+          else if (modeRef.current === "walk") {
+            if (!anim) walker.update(mx, my, SPEEDS[speedRef.current], dtSec);
+          } else if (mx !== 0 || my !== 0 || mv !== 0) {
             move(mx, my, mv, dtSec);
           }
         }
@@ -545,6 +587,7 @@ export function useIfcViewer(file: File) {
         const sec = sectionRef.current;
         const cutPlane = sec.on && sec.mode === "plane";
         const cutBox = sec.on && sec.mode === "box";
+        photo.update();
         renderer.render({
           selectedIds,
           hiddenIds,
@@ -722,6 +765,7 @@ export function useIfcViewer(file: File) {
           moveV = v;
         },
         modeChanged: (m) => {
+          walker.reset(m);
           anim = null;
           moveX = 0;
           moveY = 0;
@@ -819,6 +863,8 @@ export function useIfcViewer(file: File) {
             moved += Math.abs(dx) + Math.abs(dy);
             if (wantPan) panBy(dx, dy);
             else if (modeRef.current === "orbit") camera.orbit(dx, dy);
+            else if (ar.active) ar.turn(dx);
+            else if (motion.active) motion.turn(dx);
             else look(dx, dy);
           } else if (pointers.size === 2) {
             const t = twoFinger();

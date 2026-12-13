@@ -65,7 +65,13 @@ export function createMeasure(
     return el;
   };
 
+  // One button opens the tool strip, so it stays out of the way until needed.
+  const tools = button("🧰 Tools", () => {
+    tools.classList.toggle("on", bar.classList.toggle("open"));
+  });
+  tools.classList.add("ifc-tools");
   const toggle = button("📏 Measure", () => setActive(!active));
+  toggle.classList.add("ifc-measure");
   const axis = button("Axis: Free", () => {
     mode = (mode + 1) % MODES.length;
     axis.textContent = `Axis: ${MODES[mode].label}`;

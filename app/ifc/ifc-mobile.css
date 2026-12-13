@@ -46,5 +46,46 @@
   /* Only one bottom panel at a time. */
   .ifc-canvas-wrap:has(.ifc-sheet, .ifc-secbar, .ifc-pop) :is(.ifc-joy, .ifc-vert, .ifc-selbar, .ifc-hint) { display: none; }
   .ifc-canvas-wrap:has(.ifc-sheet, .ifc-pop) :is(.ifc-zoom, .ifc-mbar) { display: none; }
-  .ifc-canvas-wrap:has(.ifc-mbar .ifc-act.on:first-child) .ifc-selbar { display: none; }
+  .ifc-canvas-wrap:has(.ifc-mbar .ifc-measure.on) .ifc-selbar { display: none; }
+}
+
+/* Tool strip stays closed until Tools is tapped. Active tools remain visible. */
+.ifc-mbar:not(.open) .ifc-act:not(.ifc-tools):not(.on) { display: none !important; }
+
+/* Phone on its side: little height, plenty of width. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .ifc-topbar { padding: 4px 8px; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
+  .ifc-topbar .ifc-btn { min-height: 32px; padding: 4px 10px; }
+
+  /* One top row: modes, tools, menus. */
+  .ifc-modes { top: 8px; left: 8px; right: auto; }
+  .ifc-mode { flex: none; padding: 0 10px; }
+  .ifc-mbar { top: 8px; left: 250px; right: auto; width: fit-content; max-width: calc(100% - 500px); flex-direction: row; flex-wrap: wrap; }
+  .ifc-mbar .ifc-act { flex: 0 0 auto; min-height: 38px; }
+  .ifc-menus { top: 8px; bottom: auto; left: auto; right: 8px; gap: 4px; }
+  .ifc-round { flex: none; width: 54px; height: 44px; }
+
+  .ifc-caption { top: 60px; left: 8px; font-size: 0; text-shadow: none; }
+  .ifc-help-btn { width: 32px; height: 32px; }
+  .ifc-chip { top: 60px; left: auto; right: 64px; }
+  .ifc-chip.ifc-speed { left: 48px; right: auto; }
+  .ifc-chip.ifc-chip2 { top: 100px; right: 64px; }
+
+  .ifc-zoom { top: 60px; right: 8px; transform: none; padding: 4px; gap: 4px; }
+  .ifc-zoom input[type="range"] { display: none; }
+  .ifc-zbtn { width: 38px; height: 38px; }
+
+  /* Thumbs: movement bottom-left, jump bottom-right, selection between them. */
+  .ifc-joy, .ifc-joy.lift, .ifc-canvas-wrap:has(.ifc-selbar) .ifc-joy { width: 96px; height: 96px; left: 12px; bottom: 12px; }
+  .ifc-vert, .ifc-vert.lift, .ifc-canvas-wrap:has(.ifc-selbar) .ifc-vert { left: 120px; right: auto; bottom: 12px; gap: 6px; }
+  .ifc-vbtn { width: 45px; height: 45px; }
+  .ifc-jump { bottom: 12px !important; }
+  .ifc-selbar { left: 180px; right: 88px; bottom: 8px; width: auto; transform: none; max-width: none; }
+  .ifc-hint { bottom: 8px; }
+
+  /* Panels open on the right so the model stays visible. */
+  .ifc-pop { top: 60px; bottom: 8px; left: auto; right: 8px; width: 300px; max-height: none; overflow: auto; }
+  .ifc-secbar, .ifc-secbar.lift { top: 60px; bottom: 8px; left: auto; right: 8px; width: 300px; max-height: none; }
+  .ifc-sheet { top: 0; bottom: 0; left: auto; right: 0; width: 300px; max-height: none; border-radius: 0; }
+  .ifc-canvas-wrap:has(.ifc-sheet, .ifc-secbar, .ifc-pop) :is(.ifc-zoom, .ifc-jump, .ifc-selbar) { display: none !important; }
 }
