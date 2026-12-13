@@ -14,6 +14,8 @@ export function createMotion(
   signal: AbortSignal,
 ) {
   let active = false;
+  let offset: number | null = null;
+  let reading: { yaw: number; pitch: number } | null = null;
   // Buttons join the measure toolbar, so the existing layout places them.
   const bar = host.querySelector(".ifc-mbar") ?? host;
   const button = (label: string, onClick: () => void) => {
