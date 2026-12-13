@@ -1,14 +1,21 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { ifcEndpoints } from "./loadModel";
 import "./ifc.css";
 import "./ifc-mobile.css";
 
 const IfcViewer = dynamic(() => import("./IfcViewer"), { ssr: false });
 
-async function fetchWithProgress(url: string, onPct: (p: number | null) => void) {
-  const res = await fetch(url);
+async function fetchWithProgress(
+  url: string,
+  onPct: (p: number | null) => void,
+  init?: RequestInit,
+) {
+  const res = await fetch(url, init);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const total = Number(res.headers.get("content-length")) || 0;
   const reader = res.body?.getReader();
@@ -28,7 +35,11 @@ async function fetchWithProgress(url: string, onPct: (p: number | null) => void)
   return new Blob(chunks as BlobPart[]);
 }
 
-export default function IfcPage() {
+function IfcPageInner() {
+  const sp = useSearchParams();
+  const model = sp.get("model");
+  const guest = sp.get("guest");
+
   const [file, setFile] = useState<File | null>(null);
   const [version, setVersion] = useState(0);
   const [download, setDownload] = useState<{ pct: number | null } | null>(null);
@@ -39,6 +50,40 @@ export default function IfcPage() {
     setFile(next);
     setVersion((v) => v + 1);
   };
+
+  // Opened from the models list (?model=<id>) or from a guest link (?guest=<code>).
+  useEffect(() => {
+    if (!model && !guest) return;
+    const ctrl = new AbortController();
+    (async () => {
+      setError("");
+      setDownload({ pct: 0 });
+      try {
+        const { metaUrl, fileUrl, init } = ifcEndpoints({ model, guest }, ctrl.signal);
+        const metaRes = await fetch(metaUrl, init);
+        if (!metaRes.ok) {
+          throw new Error(
+            metaRes.status === 404
+              ? "Model not found, or you do not have access."
+              : metaRes.status === 401
+                ? "Sign in to open this model."
+                : "Could not load the model.",
+          );
+        }
+        const meta = (await metaRes.json()) as { name: string };
+        const blob = await fetchWithProgress(fileUrl, (pct) => setDownload({ pct }), init);
+        if (ctrl.signal.aborted) return;
+        const name = /\.ifc$/i.test(meta.name) ? meta.name : `${meta.name}.ifc`;
+        setFile(new File([blob], name));
+        setVersion((v) => v + 1);
+      } catch (e) {
+        if ((e as Error).name !== "AbortError") setError((e as Error).message);
+      } finally {
+        if (!ctrl.signal.aborted) setDownload(null);
+      }
+    })();
+    return () => ctrl.abort();
+  }, [model, guest]);
 
   const loadSample = async () => {
     setError("");
@@ -56,21 +101,31 @@ export default function IfcPage() {
   return (
     <main className="ifc-page">
       <div className="ifc-topbar">
-        <label className="ifc-btn primary ifc-file">
-          Open IFC file
-          <input
-            type="file"
-            accept=".ifc"
-            onChange={(e) => {
-              const next = e.target.files?.[0];
-              if (next) open(next);
-              e.target.value = "";
-            }}
-          />
-        </label>
-        <button className="ifc-btn" onClick={loadSample} disabled={!!download}>
-          Sample model
-        </button>
+        {model && (
+          <Link className="ifc-btn" href="/ifcviewer">
+            All models
+          </Link>
+        )}
+        {/* Guests only view: no picker, no sample */}
+        {!guest && (
+          <>
+            <label className="ifc-btn primary ifc-file">
+              Open IFC file
+              <input
+                type="file"
+                accept=".ifc"
+                onChange={(e) => {
+                  const next = e.target.files?.[0];
+                  if (next) open(next);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            <button className="ifc-btn" onClick={loadSample} disabled={!!download}>
+              Sample model
+            </button>
+          </>
+        )}
         {file && <span className="ifc-meta">{file.name} · {(file.size / 1048576).toFixed(1)} MB</span>}
         {error && <span className="ifc-error">{error}</span>}
       </div>
@@ -79,7 +134,11 @@ export default function IfcPage() {
         {file ? (
           <IfcViewer key={version} file={file} />
         ) : (
-          <div className="ifc-empty">Open an IFC file or load the sample model to begin.</div>
+          <div className="ifc-empty">
+            {model || guest
+              ? "Loading model…"
+              : "Open an IFC file or load the sample model to begin."}
+          </div>
         )}
         {download && (
           <div className="ifc-overlay">
@@ -96,5 +155,14 @@ export default function IfcPage() {
         )}
       </div>
     </main>
+  );
+}
+
+// useSearchParams needs a Suspense boundary for `next build`.
+export default function IfcPage() {
+  return (
+    <Suspense fallback={null}>
+      <IfcPageInner />
+    </Suspense>
   );
 }
