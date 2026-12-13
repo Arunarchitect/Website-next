@@ -15,7 +15,13 @@ import {
 } from "./ifc-utils";
 
 // ---- On-screen joystick: x (right) and y (forward) in -1..1 ----
-function Joystick({ onMove, lifted }: { onMove: (x: number, y: number) => void; lifted: boolean }) {
+function Joystick({
+  onMove,
+  lifted,
+}: {
+  onMove: (x: number, y: number) => void;
+  lifted: boolean;
+}) {
   const baseRef = useRef<HTMLDivElement>(null);
   const idRef = useRef<number | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
@@ -58,7 +64,10 @@ function Joystick({ onMove, lifted }: { onMove: (x: number, y: number) => void; 
       onPointerUp={release}
       onPointerCancel={release}
     >
-      <div className="ifc-joy-knob" style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }} />
+      <div
+        className="ifc-joy-knob"
+        style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
+      />
     </div>
   );
 }
@@ -77,7 +86,10 @@ function DualRange({
   return (
     <div className="ifc-dual">
       <div className="ifc-dual-track" />
-      <div className="ifc-dual-fill" style={{ left: `${lo * 100}%`, right: `${(1 - hi) * 100}%` }} />
+      <div
+        className="ifc-dual-fill"
+        style={{ left: `${lo * 100}%`, right: `${(1 - hi) * 100}%` }}
+      />
       <input
         type="range"
         min={0}
@@ -86,7 +98,9 @@ function DualRange({
         value={lo}
         aria-label="Minimum"
         style={{ zIndex: lo > 0.9 ? 5 : 3 }}
-        onChange={(e) => onChange(Math.min(Number(e.target.value), hi - GAP), hi)}
+        onChange={(e) =>
+          onChange(Math.min(Number(e.target.value), hi - GAP), hi)
+        }
       />
       <input
         type="range"
@@ -96,7 +110,9 @@ function DualRange({
         value={hi}
         aria-label="Maximum"
         style={{ zIndex: 4 }}
-        onChange={(e) => onChange(lo, Math.max(Number(e.target.value), lo + GAP))}
+        onChange={(e) =>
+          onChange(lo, Math.max(Number(e.target.value), lo + GAP))
+        }
       />
     </div>
   );
@@ -117,13 +133,16 @@ export default function IfcViewer({ file }: { file: File }) {
   // Zoom lever: up = zoom in. If inverted in your browser, use -Math.sign(val).
   const onLever = (val: number) => {
     setLever(val);
-    apiRef.current?.zoomRate(Math.sign(val) * Math.pow(Math.abs(val) / 100, 2) * ZOOM_LEVER_MAX);
+    apiRef.current?.zoomRate(
+      Math.sign(val) * Math.pow(Math.abs(val) / 100, 2) * ZOOM_LEVER_MAX,
+    );
   };
   const releaseLever = () => {
     setLever(0);
     apiRef.current?.zoomRate(0);
   };
-  const holdZoom = (dir: 1 | -1) => apiRef.current?.zoomRate(dir * ZOOM_BUTTON_RATE);
+  const holdZoom = (dir: 1 | -1) =>
+    apiRef.current?.zoomRate(dir * ZOOM_BUTTON_RATE);
   const stopZoom = () => apiRef.current?.zoomRate(0);
   const holdVertical = (val: number) => apiRef.current?.setVertical(val);
 
@@ -134,7 +153,11 @@ export default function IfcViewer({ file }: { file: File }) {
       {ready && (
         <>
           {/* Mode switcher + caption */}
-          <div className="ifc-modes ifc-glass" role="group" aria-label="Navigation mode">
+          <div
+            className="ifc-modes ifc-glass"
+            role="group"
+            aria-label="Navigation mode"
+          >
             {(["orbit", "pan", "walk", "fly"] as const).map((m) => (
               <button
                 key={m}
@@ -142,13 +165,25 @@ export default function IfcViewer({ file }: { file: File }) {
                 aria-pressed={mode === m}
                 onClick={() => v.changeMode(m)}
               >
-                {m === "orbit" ? "Orbit" : m === "pan" ? "Pan" : m === "walk" ? "Walk" : "Fly"}
+                {m === "orbit"
+                  ? "Orbit"
+                  : m === "pan"
+                    ? "Pan"
+                    : m === "walk"
+                      ? "Walk"
+                      : "Fly"}
               </button>
             ))}
           </div>
           <div className="ifc-caption">
             <span>{MODE_HELP[mode]}</span>
-            <button className="ifc-help-btn" aria-label="Help" onClick={() => v.togglePanel("help")}>?</button>
+            <button
+              className="ifc-help-btn"
+              aria-label="Help"
+              onClick={() => v.togglePanel("help")}
+            >
+              ?
+            </button>
           </div>
           {walkingish && (
             <button className="ifc-chip ifc-speed" onClick={v.cycleSpeed}>
@@ -156,30 +191,49 @@ export default function IfcViewer({ file }: { file: File }) {
             </button>
           )}
           {hasHidden && (
-            <button className="ifc-chip" onClick={() => apiRef.current?.showAll()}>
-              {v.hiddenInfo.isolated ? "Isolated" : `${v.hiddenInfo.hidden} hidden`} · Show all
+            <button
+              className="ifc-chip"
+              onClick={() => apiRef.current?.showAll()}
+            >
+              {v.hiddenInfo.isolated
+                ? "Isolated"
+                : `${v.hiddenInfo.hidden} hidden`}{" "}
+              · Show all
             </button>
           )}
           {section.on && panel !== "section" && (
-            <button className="ifc-chip ifc-chip2" onClick={() => v.updateSection({ on: false })}>
-              {section.mode === "box" ? "Section box" : "Section cut"} on · Clear
+            <button
+              className="ifc-chip ifc-chip2"
+              onClick={() => v.updateSection({ on: false })}
+            >
+              {section.mode === "box" ? "Section box" : "Section cut"} on ·
+              Clear
             </button>
           )}
 
           {/* Top-right menus */}
           <div className="ifc-menus">
-            <button className={`ifc-round ifc-glass ${panel === "views" ? "on" : ""}`} onClick={() => v.togglePanel("views")} aria-label="Views">
+            <button
+              className={`ifc-round ifc-glass ${panel === "views" ? "on" : ""}`}
+              onClick={() => v.togglePanel("views")}
+              aria-label="Views"
+            >
               <span className="g">◫</span>
               <span className="t">Views</span>
             </button>
-            <button className={`ifc-round ifc-glass ${panel === "layers" ? "on" : ""}`} onClick={() => v.togglePanel("layers")} aria-label="Layers">
+            <button
+              className={`ifc-round ifc-glass ${panel === "layers" ? "on" : ""}`}
+              onClick={() => v.togglePanel("layers")}
+              aria-label="Layers"
+            >
               <span className="g">☰</span>
               <span className="t">Layers</span>
             </button>
             <button
               className={`ifc-round ifc-glass ${panel === "section" || section.on ? "on" : ""}`}
               onClick={() => {
-                if (panel !== "section" && !section.on) v.updateSection({ on: true });
+                if (panel !== "section" && !section.on)
+                  v.updateSection({ on: true });
                 v.togglePanel("section");
               }}
               aria-label="Section"
@@ -188,7 +242,11 @@ export default function IfcViewer({ file }: { file: File }) {
               <span className="t">Section</span>
             </button>
             {v.drawingList.length > 0 && (
-              <button className={`ifc-round ifc-glass ${panel === "drawings" ? "on" : ""}`} onClick={() => v.togglePanel("drawings")} aria-label="Drawings">
+              <button
+                className={`ifc-round ifc-glass ${panel === "drawings" ? "on" : ""}`}
+                onClick={() => v.togglePanel("drawings")}
+                aria-label="Drawings"
+              >
                 <span className="g">▭</span>
                 <span className="t">Drawings</span>
               </button>
@@ -197,7 +255,13 @@ export default function IfcViewer({ file }: { file: File }) {
 
           {/* Zoom column with Home */}
           <div className="ifc-zoom ifc-glass" aria-label="Zoom">
-            <button className="ifc-zbtn" aria-label="Home view" onClick={() => apiRef.current?.home()}>⌂</button>
+            <button
+              className="ifc-zbtn"
+              aria-label="Home view"
+              onClick={() => apiRef.current?.home()}
+            >
+              ⌂
+            </button>
             <button
               className="ifc-zbtn"
               aria-label="Zoom in"
@@ -205,7 +269,9 @@ export default function IfcViewer({ file }: { file: File }) {
               onPointerUp={stopZoom}
               onPointerLeave={stopZoom}
               onPointerCancel={stopZoom}
-            >＋</button>
+            >
+              ＋
+            </button>
             <input
               type="range"
               min={-100}
@@ -225,11 +291,18 @@ export default function IfcViewer({ file }: { file: File }) {
               onPointerUp={stopZoom}
               onPointerLeave={stopZoom}
               onPointerCancel={stopZoom}
-            >－</button>
+            >
+              －
+            </button>
           </div>
 
           {/* Walk / Fly controls */}
-          {walkingish && <Joystick lifted={!!selection} onMove={(x, y) => apiRef.current?.setMove(x, y)} />}
+          {walkingish && (
+            <Joystick
+              lifted={!!selection}
+              onMove={(x, y) => apiRef.current?.setMove(x, y)}
+            />
+          )}
           {mode === "fly" && (
             <div className={`ifc-vert ${selection ? "lift" : ""}`}>
               <button
@@ -239,7 +312,9 @@ export default function IfcViewer({ file }: { file: File }) {
                 onPointerUp={() => holdVertical(0)}
                 onPointerLeave={() => holdVertical(0)}
                 onPointerCancel={() => holdVertical(0)}
-              >▲</button>
+              >
+                ▲
+              </button>
               <button
                 className="ifc-vbtn ifc-glass"
                 aria-label="Sink"
@@ -247,13 +322,18 @@ export default function IfcViewer({ file }: { file: File }) {
                 onPointerUp={() => holdVertical(0)}
                 onPointerLeave={() => holdVertical(0)}
                 onPointerCancel={() => holdVertical(0)}
-              >▼</button>
+              >
+                ▼
+              </button>
             </div>
           )}
 
           {/* First-use hint */}
           {v.hint && !selection && (
-            <div className="ifc-hint ifc-glass">Drag to rotate · Pinch to zoom · Double-tap an object to zoom to it</div>
+            <div className="ifc-hint ifc-glass">
+              Drag to rotate · Pinch to zoom · Double-tap an object to zoom to
+              it
+            </div>
           )}
 
           {/* Selection bar */}
@@ -261,18 +341,46 @@ export default function IfcViewer({ file }: { file: File }) {
             <div className="ifc-selbar ifc-glass">
               <div className="ifc-selname">{selection.name}</div>
               <div className="ifc-selactions">
-                <button className="ifc-act" onClick={() => apiRef.current?.focus()}>Focus</button>
-                <button className="ifc-act" onClick={() => apiRef.current?.isolate()}>Isolate</button>
-                <button className="ifc-act" onClick={() => apiRef.current?.hide()}>Hide</button>
-                <button className={`ifc-act ${panel === "info" ? "on" : ""}`} onClick={() => v.togglePanel("info")}>Info</button>
-                <button className="ifc-act ifc-x" aria-label="Deselect" onClick={() => apiRef.current?.clear()}>✕</button>
+                <button
+                  className="ifc-act"
+                  onClick={() => apiRef.current?.focus()}
+                >
+                  Focus
+                </button>
+                <button
+                  className="ifc-act"
+                  onClick={() => apiRef.current?.isolate()}
+                >
+                  Isolate
+                </button>
+                <button
+                  className="ifc-act"
+                  onClick={() => apiRef.current?.hide()}
+                >
+                  Hide
+                </button>
+                <button
+                  className={`ifc-act ${panel === "info" ? "on" : ""}`}
+                  onClick={() => v.togglePanel("info")}
+                >
+                  Info
+                </button>
+                <button
+                  className="ifc-act ifc-x"
+                  aria-label="Deselect"
+                  onClick={() => apiRef.current?.clear()}
+                >
+                  ✕
+                </button>
               </div>
             </div>
           )}
 
           {/* Section controls (no backdrop, so the model stays interactive) */}
           {panel === "section" && (
-            <div className={`ifc-secbar ifc-glass ${selection || walkingish ? "lift" : ""}`}>
+            <div
+              className={`ifc-secbar ifc-glass ${selection || walkingish ? "lift" : ""}`}
+            >
               <div className="ifc-sec-head">
                 <span>Section</span>
                 <div className="ifc-sec-head-r">
@@ -283,9 +391,17 @@ export default function IfcViewer({ file }: { file: File }) {
                     aria-label="Section on or off"
                     onClick={() => v.updateSection({ on: !section.on })}
                   >
-                    <span className={`ifc-switch ${section.on ? "on" : ""}`}><i /></span>
+                    <span className={`ifc-switch ${section.on ? "on" : ""}`}>
+                      <i />
+                    </span>
                   </button>
-                  <button className="ifc-act ifc-x" aria-label="Close" onClick={() => v.setPanel(null)}>✕</button>
+                  <button
+                    className="ifc-act ifc-x"
+                    aria-label="Close"
+                    onClick={() => v.setPanel(null)}
+                  >
+                    ✕
+                  </button>
                 </div>
               </div>
 
@@ -311,7 +427,9 @@ export default function IfcViewer({ file }: { file: File }) {
                       <button
                         key={a.id}
                         className={`ifc-act ${section.axis === a.id ? "on" : ""}`}
-                        onClick={() => v.updateSection({ axis: a.id, on: true })}
+                        onClick={() =>
+                          v.updateSection({ axis: a.id, on: true })
+                        }
                       >
                         {a.label}
                       </button>
@@ -325,13 +443,20 @@ export default function IfcViewer({ file }: { file: File }) {
                       step={0.5}
                       value={section.pos}
                       aria-label="Cut position"
-                      onChange={(e) => v.updateSection({ pos: Number(e.target.value), on: true })}
+                      onChange={(e) =>
+                        v.updateSection({
+                          pos: Number(e.target.value),
+                          on: true,
+                        })
+                      }
                     />
                     <span>{Math.round(section.pos)}%</span>
                   </div>
                   <button
                     className={`ifc-act ifc-sec-flip ${section.flip ? "on" : ""}`}
-                    onClick={() => v.updateSection({ flip: !section.flip, on: true })}
+                    onClick={() =>
+                      v.updateSection({ flip: !section.flip, on: true })
+                    }
                   >
                     Flip side
                   </button>
@@ -364,7 +489,9 @@ export default function IfcViewer({ file }: { file: File }) {
                     </button>
                     <button
                       className="ifc-act"
-                      onClick={() => v.updateSection({ lo: [0, 0, 0], hi: [1, 1, 1] })}
+                      onClick={() =>
+                        v.updateSection({ lo: [0, 0, 0], hi: [1, 1, 1] })
+                      }
                     >
                       Reset box
                     </button>
@@ -375,8 +502,14 @@ export default function IfcViewer({ file }: { file: File }) {
           )}
 
           {/* Popovers */}
-          {(panel === "views" || panel === "layers" || panel === "help" || panel === "drawings") && (
-            <div className="ifc-backdrop" onPointerDown={() => v.setPanel(null)} />
+          {(panel === "views" ||
+            panel === "layers" ||
+            panel === "help" ||
+            panel === "drawings") && (
+            <div
+              className="ifc-backdrop"
+              onPointerDown={() => v.setPanel(null)}
+            />
           )}
 
           {panel === "views" && (
@@ -407,78 +540,115 @@ export default function IfcViewer({ file }: { file: File }) {
                   ["openings", "Openings (voids)"],
                   ["spaces", "Spaces"],
                   ["types", "Type definitions (IfcTypeProduct)"],
+                  ["demolished", "Demolished (Status = DEMOLISH)"],
                 ] as const
-              ).map(([k, label]) => (
-                <button
-                  key={k}
-                  className="ifc-row"
-                  role="switch"
-                  aria-checked={v.layers[k]}
-                  onClick={() => v.toggleLayer(k)}
-                >
-                  <span>
-                    {label}
-                    <small>{v.counts[k] > 0 ? `${v.counts[k]} in this model` : "none in this model"}</small>
-                  </span>
-                  <span className={`ifc-switch ${v.layers[k] ? "on" : ""}`}><i /></span>
-                </button>
-              ))}
+              )
+                .filter(([k]) => k !== "demolished" || v.counts.demolished > 0)
+                .map(([k, label]) => (
+                  <button
+                    key={k}
+                    className="ifc-row"
+                    role="switch"
+                    aria-checked={v.layers[k]}
+                    onClick={() => v.toggleLayer(k)}
+                  >
+                    <span>
+                      {label}
+                      <small>
+                        {v.counts[k] > 0
+                          ? `${v.counts[k]} in this model`
+                          : "none in this model"}
+                      </small>
+                    </span>
+                    <span className={`ifc-switch ${v.layers[k] ? "on" : ""}`}>
+                      <i />
+                    </span>
+                  </button>
+                ))}
             </div>
           )}
 
-          {panel === "drawings" && (() => {
-            const q = drawingQuery.trim().toLowerCase();
-            const items = v.drawingList.filter((d) => !q || d.name.toLowerCase().includes(q));
-            const groupOf = (k: string) => (KIND_ORDER.includes(k) ? k : "Other");
-            return (
-              <div className="ifc-pop ifc-glass ifc-drawings">
-                <div className="ifc-pop-title">Drawings ({v.drawingList.length})</div>
-                <input
-                  className="ifc-search"
-                  type="search"
-                  placeholder="Search drawings…"
-                  value={drawingQuery}
-                  onChange={(e) => setDrawingQuery(e.target.value)}
-                />
-                {items.length === 0 && <div className="ifc-meta">No drawing matches.</div>}
-                {[...KIND_ORDER, "Other"].map((g) => {
-                  const inGroup = items.filter((d) => groupOf(d.kind) === g);
-                  if (inGroup.length === 0) return null;
-                  return (
-                    <div key={g} className="ifc-sub">
-                      <div className="ifc-gtitle">{g} · {inGroup.length}</div>
-                      <div className="ifc-dlist">
-                        {inGroup.map((d) => (
-                          <button
-                            key={d.id}
-                            className="ifc-act ifc-drow"
-                            onClick={() => {
-                              apiRef.current?.drawing(d.id);
-                              v.setPanel(null);
-                            }}
-                          >
-                            <span>{d.name}</span>
-                          </button>
-                        ))}
+          {panel === "drawings" &&
+            (() => {
+              const q = drawingQuery.trim().toLowerCase();
+              const items = v.drawingList.filter(
+                (d) => !q || d.name.toLowerCase().includes(q),
+              );
+              const groupOf = (k: string) =>
+                KIND_ORDER.includes(k) ? k : "Other";
+              return (
+                <div className="ifc-pop ifc-glass ifc-drawings">
+                  <div className="ifc-pop-title">
+                    Drawings ({v.drawingList.length})
+                  </div>
+                  <input
+                    className="ifc-search"
+                    type="search"
+                    placeholder="Search drawings…"
+                    value={drawingQuery}
+                    onChange={(e) => setDrawingQuery(e.target.value)}
+                  />
+                  {items.length === 0 && (
+                    <div className="ifc-meta">No drawing matches.</div>
+                  )}
+                  {[...KIND_ORDER, "Other"].map((g) => {
+                    const inGroup = items.filter((d) => groupOf(d.kind) === g);
+                    if (inGroup.length === 0) return null;
+                    return (
+                      <div key={g} className="ifc-sub">
+                        <div className="ifc-gtitle">
+                          {g} · {inGroup.length}
+                        </div>
+                        <div className="ifc-dlist">
+                          {inGroup.map((d) => (
+                            <button
+                              key={d.id}
+                              className="ifc-act ifc-drow"
+                              onClick={() => {
+                                apiRef.current?.drawing(d.id);
+                                v.setPanel(null);
+                              }}
+                            >
+                              <span>{d.name}</span>
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })()}
+                    );
+                  })}
+                </div>
+              );
+            })()}
 
           {panel === "help" && (
             <div className="ifc-pop ifc-glass ifc-helpcard">
               <div className="ifc-pop-title">How to move around</div>
-              <p><b>Orbit</b>: drag to rotate. Tap an object, then drag, to rotate around it.</p>
-              <p><b>Pan</b>: drag to slide the view sideways.</p>
-              <p><b>Walk / Fly</b>: hold the stick to move, drag the model to look. Fly adds ▲▼ for height.</p>
-              <p><b>Any mode</b>: pinch or use the zoom bar to zoom. Two fingers drag to move.</p>
-              <p><b>Double-tap</b> an object to zoom to it, or empty space to go home.</p>
-              <p><b>Section</b>: cut the model with one slicing plane, or crop it with a resizable box.</p>
+              <p>
+                <b>Orbit</b>: drag to rotate. Tap an object, then drag, to
+                rotate around it.
+              </p>
+              <p>
+                <b>Pan</b>: drag to slide the view sideways.
+              </p>
+              <p>
+                <b>Walk / Fly</b>: hold the stick to move, drag the model to
+                look. Fly adds ▲▼ for height.
+              </p>
+              <p>
+                <b>Any mode</b>: pinch or use the zoom bar to zoom. Two fingers
+                drag to move.
+              </p>
+              <p>
+                <b>Double-tap</b> an object to zoom to it, or empty space to go
+                home.
+              </p>
+              <p>
+                <b>Section</b>: cut the model with one slicing plane, or crop it
+                with a resizable box.
+              </p>
               <p className="ifc-keys">
-                Desktop: right-drag pans · wheel zooms · F focus · H hide · I isolate · 0 home · Esc deselect · W A S D move in Walk and Fly.
+                Desktop: right-drag pans · wheel zooms · F focus · H hide · I
+                isolate · 0 home · Esc deselect · W A S D move in Walk and Fly.
               </p>
             </div>
           )}
@@ -488,11 +658,21 @@ export default function IfcViewer({ file }: { file: File }) {
             <aside className="ifc-sheet ifc-glass">
               <div className="ifc-sheet-head">
                 <h3>{selection.name}</h3>
-                <button className="ifc-act ifc-x" aria-label="Close info" onClick={() => v.setPanel(null)}>✕</button>
+                <button
+                  className="ifc-act ifc-x"
+                  aria-label="Close info"
+                  onClick={() => v.setPanel(null)}
+                >
+                  ✕
+                </button>
               </div>
               <div className="gid">GlobalId: {selection.globalId}</div>
-              {selection.ifcType && <div className="gid">Class: {selection.ifcType}</div>}
-              {selection.psets.length === 0 && <div className="ifc-meta">No properties on this object.</div>}
+              {selection.ifcType && (
+                <div className="gid">Class: {selection.ifcType}</div>
+              )}
+              {selection.psets.length === 0 && (
+                <div className="ifc-meta">No properties on this object.</div>
+              )}
               {selection.psets.map((s) => (
                 <details key={s.name} open>
                   <summary>{s.name}</summary>
@@ -516,11 +696,18 @@ export default function IfcViewer({ file }: { file: File }) {
           <div className="ifc-spinner" />
           <div>{v.progress.label}</div>
           <div className="ifc-bar">
-            <div className="ifc-bar-fill" style={{ width: `${v.progress.pct}%` }} />
+            <div
+              className="ifc-bar-fill"
+              style={{ width: `${v.progress.pct}%` }}
+            />
           </div>
-          <div className="ifc-meta">{Math.round(v.progress.pct)}% · {v.elapsed}s</div>
+          <div className="ifc-meta">
+            {Math.round(v.progress.pct)}% · {v.elapsed}s
+          </div>
           {v.elapsed > 8 && (
-            <div className="ifc-meta">Large models can take a minute on phones. Keep this tab open.</div>
+            <div className="ifc-meta">
+              Large models can take a minute on phones. Keep this tab open.
+            </div>
           )}
         </div>
       )}

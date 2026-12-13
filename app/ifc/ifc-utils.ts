@@ -4,7 +4,7 @@ import type { extractPropertiesOnDemand } from "@ifc-lite/parser";
 export type V3 = { x: number; y: number; z: number };
 export type Box = { min: V3; max: V3 };
 export type Mode = "orbit" | "pan" | "walk" | "fly";
-export type LayerKey = "openings" | "spaces" | "types";
+export type LayerKey = "openings" | "spaces" | "types" | "demolished";
 export type Panel = null | "views" | "layers" | "help" | "info" | "drawings" | "section";
 
 export const VIEWS = [
@@ -208,6 +208,34 @@ export function typeNameOf(store: unknown, id: number): string {
   return "";
 }
 
+// Express IDs of elements whose "Status" property is DEMOLISH (EPset_Status or Pset_*Common).
+// Reads the STEP text: Status property -> property set -> IfcRelDefinesByProperties -> objects.
+export function readDemolishedIds(text: string): number[] {
+  const props = new Set<number>();
+  const propRe =
+    /#(\d+)\s*=\s*IFCPROPERTY(?:ENUMERATEDVALUE|SINGLEVALUE)\s*\(\s*'Status'\s*,([\s\S]*?)\)\s*;/gi;
+  let m: RegExpExecArray | null;
+  while ((m = propRe.exec(text))) if (/DEMOLISH/i.test(m[2])) props.add(Number(m[1]));
+  if (props.size === 0) return [];
+
+  const psets = new Set<number>();
+  const setRe = /#(\d+)\s*=\s*IFCPROPERTYSET\s*\(([\s\S]*?)\)\s*;/gi;
+  while ((m = setRe.exec(text))) {
+    const refs = splitArgs(m[2])[4]?.match(/#(\d+)/g) ?? [];
+    if (refs.some((r) => props.has(Number(r.slice(1))))) psets.add(Number(m[1]));
+  }
+  if (psets.size === 0) return [];
+
+  const out = new Set<number>();
+  const relRe = /#(\d+)\s*=\s*IFCRELDEFINESBYPROPERTIES\s*\(([\s\S]*?)\)\s*;/gi;
+  while ((m = relRe.exec(text))) {
+    const a = splitArgs(m[2]);
+    const ps = refId(a[5]);
+    if (ps === null || !psets.has(ps)) continue;
+    for (const r of a[4]?.match(/#(\d+)/g) ?? []) out.add(Number(r.slice(1)));
+  }
+  return [...out];
+}
 // ---------- Bonsai drawing cameras: read placement straight from the STEP text ----------
 export const KIND: Record<string, string> = {
   PLAN_VIEW: "Plan",

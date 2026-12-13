@@ -34,6 +34,7 @@ import {
   OPENING_TYPES,
   PINCH_GAIN,
   readDrawingFrames,
+  readDemolishedIds,
   readShift,
   SECTION_DEFAULT,
   SPACE_TYPES,
@@ -84,11 +85,13 @@ export function useIfcViewer(file: File) {
     openings: false,
     spaces: false,
     types: false,
+    demolished: true,
   });
   const [counts, setCounts] = useState<Record<LayerKey, number>>({
     openings: 0,
     spaces: 0,
     types: 0,
+    demolished: 0,
   });
   const [hiddenInfo, setHiddenInfo] = useState({ hidden: 0, isolated: false });
   const [drawingList, setDrawingList] = useState<DrawingDef[]>([]);
@@ -217,11 +220,13 @@ export function useIfcViewer(file: File) {
         openings: new Set(idsOfTypes(store, OPENING_TYPES)),
         spaces: new Set(idsOfTypes(store, SPACE_TYPES)),
         types: new Set(typeProductIds(store)),
+        demolished: new Set<number>(),
       };
       const layerShow: Record<LayerKey, boolean> = {
         openings: false,
         spaces: false,
         types: false,
+        demolished: true,
       };
       if (DEBUG) {
         console.log("layer ids:", {
@@ -246,6 +251,7 @@ export function useIfcViewer(file: File) {
         openings: layerIds.openings.size,
         spaces: layerIds.spaces.size,
         types: layerIds.types.size,
+        demolished: layerIds.demolished.size,
       });
       if (layerIds.openings.size > 0) {
         say(
@@ -253,6 +259,28 @@ export function useIfcViewer(file: File) {
         );
       }
 
+      // Decode the IFC text once; used by the status scan and the drawing cameras.
+      let textPromise: Promise<string> | null = null;
+      const getText = () =>
+        (textPromise ??= file
+          .arrayBuffer()
+          .then((b) => new TextDecoder().decode(b)));
+
+      // Demolished elements (Status = DEMOLISH). Visible by default, so no flash while this runs.
+      (async () => {
+        try {
+          const ids = readDemolishedIds(await getText());
+          if (signal.aborted || ids.length === 0) return;
+          ids.forEach((id) => layerIds.demolished.add(id));
+          rebuildHidden();
+          setCounts((c) => ({ ...c, demolished: layerIds.demolished.size }));
+          if (DEBUG) console.log("demolished ids:", layerIds.demolished.size);
+        } catch (e) {
+          console.warn("could not read demolished status", e);
+        }
+      })();
+
+      // ---- Bonsai drawings ----
       // ---- Bonsai drawings ----
       const drawingDefs = idsOfTypes(store, ["IFCANNOTATION", "IfcAnnotation"])
         .map((id) => {
@@ -322,7 +350,7 @@ export function useIfcViewer(file: File) {
         setDrawingList(drawingDefs);
         (async () => {
           try {
-            const text = new TextDecoder().decode(await file.arrayBuffer());
+            const text = await getText();
             const frames = readDrawingFrames(
               text,
               drawingDefs.map((d) => d.id),
