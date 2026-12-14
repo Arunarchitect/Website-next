@@ -9,55 +9,14 @@ import { createWalker } from "./walk";
 import { createMotion } from "./motion";
 import { createArWalk } from "./arwalk";
 import { createCapture } from "./capture";
+import { createDrawingView } from "./drawing";
 import {
-  add,
-  asBox,
-  BG,
-  centerOf,
-  clamp,
-  cross,
-  DEBUG,
-  DOUBLE_TAP_MS,
-  dot,
-  DRAWING_FLIP,
-  idsOfTypes,
-  ifcToScene,
-  KIND,
-  len,
-  lerp,
-  LOOK_SENS,
-  mix,
-  MOVE_MS,
-  MOVE_SPEED,
-  mul,
-  norm,
-  OPENING_TYPES,
-  PINCH_GAIN,
-  readDrawingFrames,
-  readDemolishedIds,
-  readShift,
-  SECTION_DEFAULT,
-  SPACE_TYPES,
-  SPEEDS,
-  sub,
-  toV3,
-  typeNameOf,
-  typeProductIds,
-  VIEW_DIR,
-  wait,
-  ZOOM_K,
+  add, asBox, BG, centerOf, clamp, cross, DEBUG, DOUBLE_TAP_MS, idsOfTypes, KIND, len, lerp,
+  LOOK_SENS, mix, MOVE_MS, MOVE_SPEED, mul, norm, OPENING_TYPES, PINCH_GAIN, readDemolishedIds,
+  readShift, SECTION_DEFAULT, SPACE_TYPES, SPEEDS, sub, toV3, typeNameOf, typeProductIds,
+  VIEW_DIR, wait, ZOOM_K,
 } from "./ifc-utils";
-import type {
-  Api,
-  Box,
-  DrawingDef,
-  LayerKey,
-  Mode,
-  Panel,
-  SectionState,
-  Selection,
-  V3,
-} from "./ifc-utils";
+import type { Api, Box, DrawingDef, LayerKey, Mode, Panel, SectionState, Selection, V3 } from "./ifc-utils";
 
 export function useIfcViewer(file: File) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -69,30 +28,14 @@ export function useIfcViewer(file: File) {
   const [mode, setModeState] = useState<Mode>("orbit");
   const [speedIdx, setSpeedIdx] = useState(0);
   const [panel, setPanel] = useState<Panel>(null);
-  const [progress, setProgress] = useState<{
-    label: string;
-    pct: number;
-  } | null>({
-    label: "Starting viewer…",
-    pct: 2,
-  });
+  const [progress, setProgress] = useState<{ label: string; pct: number } | null>({ label: "Starting viewer…", pct: 2 });
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [hint, setHint] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
-  const [layers, setLayers] = useState<Record<LayerKey, boolean>>({
-    openings: false,
-    spaces: false,
-    types: false,
-    demolished: true,
-  });
-  const [counts, setCounts] = useState<Record<LayerKey, number>>({
-    openings: 0,
-    spaces: 0,
-    types: 0,
-    demolished: 0,
-  });
+  const [layers, setLayers] = useState<Record<LayerKey, boolean>>({ openings: false, spaces: false, types: false, demolished: true });
+  const [counts, setCounts] = useState<Record<LayerKey, number>>({ openings: 0, spaces: 0, types: 0, demolished: 0 });
   const [hiddenInfo, setHiddenInfo] = useState({ hidden: 0, isolated: false });
   const [drawingList, setDrawingList] = useState<DrawingDef[]>([]);
   const [section, setSectionState] = useState<SectionState>(SECTION_DEFAULT);
@@ -119,14 +62,12 @@ export function useIfcViewer(file: File) {
     setLayers({ ...layers, [k]: v });
     apiRef.current?.setLayer(k, v);
   };
-  const togglePanel = (p: Exclude<Panel, null>) =>
-    setPanel((cur) => (cur === p ? null : p));
+  const togglePanel = (p: Exclude<Panel, null>) => setPanel((cur) => (cur === p ? null : p));
 
   useEffect(() => {
     const host = hostRef.current!;
     const canvas = document.createElement("canvas");
-    canvas.style.cssText =
-      "width:100%;height:100%;display:block;touch-action:none";
+    canvas.style.cssText = "width:100%;height:100%;display:block;touch-action:none";
     host.appendChild(canvas);
 
     const abort = new AbortController();
@@ -137,10 +78,7 @@ export function useIfcViewer(file: File) {
     let toastTimer: ReturnType<typeof setTimeout> | undefined;
     let hintTimer: ReturnType<typeof setTimeout> | undefined;
     const t0 = performance.now();
-    const clock = setInterval(
-      () => setElapsed(Math.floor((performance.now() - t0) / 1000)),
-      1000,
-    );
+    const clock = setInterval(() => setElapsed(Math.floor((performance.now() - t0) / 1000)), 1000);
     let pct = 0;
 
     const set = (label: string, p: number) => {
@@ -157,9 +95,7 @@ export function useIfcViewer(file: File) {
     async function start() {
       if (!("gpu" in navigator)) {
         setProgress(null);
-        setError(
-          "This browser does not support WebGPU. Try a recent Chrome or Edge, over HTTPS.",
-        );
+        setError("This browser does not support WebGPU. Try a recent Chrome or Edge, over HTTPS.");
         return;
       }
 
@@ -182,16 +118,12 @@ export function useIfcViewer(file: File) {
       set("Reading model data…", 10);
       await wait(30);
       const store = await new IfcParser().parseColumnar(buffer, {
-        onProgress: ({ percent }) =>
-          set("Reading model data…", 10 + percent * 0.35),
+        onProgress: ({ percent }) => set("Reading model data…", 10 + percent * 0.35),
       });
       if (signal.aborted) return;
 
       set("Building 3D geometry…", 45);
-      creep = setInterval(
-        () => set("Building 3D geometry…", pct + (95 - pct) * 0.04),
-        250,
-      );
+      creep = setInterval(() => set("Building 3D geometry…", pct + (95 - pct) * 0.04), 250);
       await wait(30);
       const result = await geometry.process(new Uint8Array(buffer));
       clearInterval(creep);
@@ -208,7 +140,7 @@ export function useIfcViewer(file: File) {
       const scene = renderer.getScene();
 
       const selectedIds = new Set<number>();
-      const hiddenIds = new Set<number>(); // what the renderer hides = user-hidden + switched-off layers
+      const hiddenIds = new Set<number>(); // user-hidden + switched-off layers
       const userHidden = new Set<number>();
       let isolatedIds: Set<number> | null = null;
       let currentId: number | null = null;
@@ -222,18 +154,9 @@ export function useIfcViewer(file: File) {
         types: new Set(typeProductIds(store)),
         demolished: new Set<number>(),
       };
-      const layerShow: Record<LayerKey, boolean> = {
-        openings: false,
-        spaces: false,
-        types: false,
-        demolished: true,
-      };
+      const layerShow: Record<LayerKey, boolean> = { openings: false, spaces: false, types: false, demolished: true };
       if (DEBUG) {
-        console.log("layer ids:", {
-          openings: layerIds.openings.size,
-          spaces: layerIds.spaces.size,
-          types: layerIds.types.size,
-        });
+        console.log("layer ids:", { openings: layerIds.openings.size, spaces: layerIds.spaces.size, types: layerIds.types.size });
       }
       const rebuildHidden = () => {
         hiddenIds.clear();
@@ -241,10 +164,7 @@ export function useIfcViewer(file: File) {
         (Object.keys(layerIds) as LayerKey[]).forEach((k) => {
           if (!layerShow[k]) layerIds[k].forEach((id) => hiddenIds.add(id));
         });
-        setHiddenInfo({
-          hidden: userHidden.size,
-          isolated: isolatedIds !== null,
-        });
+        setHiddenInfo({ hidden: userHidden.size, isolated: isolatedIds !== null });
       };
       rebuildHidden(); // applied before the first frame
       setCounts({
@@ -254,19 +174,14 @@ export function useIfcViewer(file: File) {
         demolished: layerIds.demolished.size,
       });
       if (layerIds.openings.size > 0) {
-        say(
-          `${layerIds.openings.size} openings (voids) hidden. Layers menu to show them.`,
-        );
+        say(`${layerIds.openings.size} openings (voids) hidden. Layers menu to show them.`);
       }
 
-      // Decode the IFC text once; used by the status scan and the drawing cameras.
+      // Decode the IFC text once; used by the status scan and the drawing view.
       let textPromise: Promise<string> | null = null;
-      const getText = () =>
-        (textPromise ??= file
-          .arrayBuffer()
-          .then((b) => new TextDecoder().decode(b)));
+      const getText = () => (textPromise ??= file.arrayBuffer().then((b) => new TextDecoder().decode(b)));
 
-      // Demolished elements (Status = DEMOLISH). Visible by default, so no flash while this runs.
+      // Demolished elements (Status = DEMOLISH).
       (async () => {
         try {
           const ids = readDemolishedIds(await getText());
@@ -281,109 +196,23 @@ export function useIfcViewer(file: File) {
       })();
 
       // ---- Bonsai drawings ----
-      // ---- Bonsai drawings ----
-      const drawingDefs = idsOfTypes(store, ["IFCANNOTATION", "IfcAnnotation"])
-        .map((id) => {
-          const ep = extractPropertiesOnDemand(store, id).find(
-            (s) => s.name === "EPset_Drawing",
-          );
-          if (!ep) return null;
-          const tv = String(
-            ep.properties.find((p) => p.name === "TargetView")?.value ?? "",
-          );
-          return {
-            id,
-            name: store.entities.getName(id) || `Drawing #${id}`,
-            kind: KIND[tv] ?? (tv || "Other"),
-            target: tv,
-          };
-        })
-        .filter(
-          (
-            d,
-          ): d is { id: number; name: string; kind: string; target: string } =>
-            d !== null,
-        );
-      drawingDefs.sort((a, b) =>
-        a.name.localeCompare(b.name, undefined, { numeric: true }),
-      );
-
-      if (DEBUG) {
-        const seen = new Set<string>();
-        const wanted = [
-          "GF WALL",
-          "NORTH SECTION",
-          "FRONT ELEVATION",
-          "GF CEILING LEVELS",
-        ];
-        const picks = drawingDefs.filter((d) => {
-          const byName = wanted.some((w) => d.name.toUpperCase().includes(w));
-          const firstOfTarget = !seen.has(d.target);
-          seen.add(d.target);
-          return byName || firstOfTarget;
+      const drawingProps = (id: number) =>
+        extractPropertiesOnDemand(store, id).find((s) => s.name === "EPset_Drawing")?.properties;
+      const drawingDefs: DrawingDef[] = [];
+      idsOfTypes(store, ["IFCANNOTATION", "IfcAnnotation"]).forEach((id) => {
+        const props = drawingProps(id);
+        if (!props) return;
+        const target = String(props.find((p) => p.name === "TargetView")?.value ?? "");
+        drawingDefs.push({
+          id,
+          name: store.entities.getName(id) || `Drawing #${id}`,
+          kind: KIND[target] ?? (target || "Other"),
+          target,
         });
-        const dump = picks.map((d) => ({
-          name: d.name,
-          target: d.target,
-          psets: extractPropertiesOnDemand(store, d.id).map((s) => ({
-            set: s.name,
-            props: Object.fromEntries(
-              s.properties.map((p) => [p.name, p.value]),
-            ),
-          })),
-        }));
-        console.log("DRAWING DUMP", JSON.stringify(dump, null, 2));
-      }
-
-      type DrawingCam = { pos: V3; dir: V3; target: string };
-      const drawingCams = new Map<number, DrawingCam>();
+      });
+      drawingDefs.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      if (drawingDefs.length > 0) setDrawingList(drawingDefs);
       const shift = readShift(result);
-      if (DEBUG)
-        console.log(
-          "result keys:",
-          Object.keys(result as object),
-          "origin shift:",
-          shift,
-        );
-
-      if (drawingDefs.length > 0) {
-        setDrawingList(drawingDefs);
-        (async () => {
-          try {
-            const text = await getText();
-            const frames = readDrawingFrames(
-              text,
-              drawingDefs.map((d) => d.id),
-            );
-            const targetOf = new Map(
-              drawingDefs.map((d) => [d.id, d.target] as const),
-            );
-            frames.forEach((f, id) => {
-              drawingCams.set(id, {
-                pos: ifcToScene(sub(f.pos, shift)),
-                dir: mul(norm(ifcToScene(f.z)), DRAWING_FLIP), // from the model towards the camera
-                target: targetOf.get(id) ?? "",
-              });
-            });
-            if (DEBUG) {
-              console.log(
-                "drawing cameras:",
-                drawingDefs.slice(0, 8).map((d) => ({
-                  name: d.name,
-                  kind: d.kind,
-                  cam: drawingCams.get(d.id),
-                })),
-              );
-              console.log(
-                "model bounds (scene):",
-                JSON.stringify(scene.getBounds()),
-              );
-            }
-          } catch (e) {
-            console.warn("could not read drawing cameras", e);
-          }
-        })();
-      }
 
       // Walk/Fly input
       let moveX = 0;
@@ -396,19 +225,9 @@ export function useIfcViewer(file: File) {
       const radius = b0 ? Math.max(len(sub(b0.max, b0.min)) / 2, 1) : 10;
 
       // ---- Direct camera pose helpers ----
-      const snap = () => ({
-        p: toV3(camera.getPosition()),
-        t: toV3(camera.getTarget()),
-      });
-      const changed = (
-        a: { p: V3 | null; t: V3 | null },
-        b: { p: V3 | null; t: V3 | null },
-      ) =>
-        !!a.p &&
-        !!a.t &&
-        !!b.p &&
-        !!b.t &&
-        (len(sub(a.p, b.p)) > 1e-9 || len(sub(a.t, b.t)) > 1e-9);
+      const snap = () => ({ p: toV3(camera.getPosition()), t: toV3(camera.getTarget()) });
+      const changed = (a: { p: V3 | null; t: V3 | null }, b: { p: V3 | null; t: V3 | null }) =>
+        !!a.p && !!a.t && !!b.p && !!b.t && (len(sub(a.p, b.p)) > 1e-9 || len(sub(a.t, b.t)) > 1e-9);
       const applyPose = (p: V3, t: V3) => {
         camera.setPosition(p.x, p.y, p.z);
         camera.setTarget(t.x, t.y, t.z);
@@ -427,8 +246,7 @@ export function useIfcViewer(file: File) {
         const d = Math.max(len(sub(s.p, s.t)), 0.01);
         const raw = Number(camera.getFOV());
         const fov = raw > 3.2 ? (raw * Math.PI) / 180 : raw > 0 ? raw : 0.8;
-        const k =
-          (2 * d * Math.tan(fov / 2)) / Math.max(1, canvas.clientHeight);
+        const k = (2 * d * Math.tan(fov / 2)) / Math.max(1, canvas.clientHeight);
         const m = add(mul(right, -dx * k), mul(up, dy * k));
         applyPose(add(s.p, m), add(s.t, m));
       };
@@ -441,7 +259,6 @@ export function useIfcViewer(file: File) {
           camera.pan(dx, dy);
           if (changed(before, snap())) {
             libPan = "ok";
-            if (DEBUG) console.log("pan: library works");
             return;
           }
           if (++panStrikes >= 3) {
@@ -468,14 +285,14 @@ export function useIfcViewer(file: File) {
         if (modeRef.current === "walk") return;
         if (delta === 0) return;
         const r = canvas.getBoundingClientRect();
-        if (libZoom === "ok")
+        // Orthographic zoom changes only the view size, so the pose check below would misfire.
+        if (libZoom === "ok" || camera.getProjectionMode() === "orthographic")
           return camera.zoom(delta, false, cx, cy, r.width, r.height);
         if (libZoom === "unknown") {
           const before = snap();
           camera.zoom(delta, false, cx, cy, r.width, r.height);
           if (changed(before, snap())) {
             libZoom = "ok";
-            if (DEBUG) console.log("zoom: library works");
             return;
           }
           if (++zoomStrikes >= 3) {
@@ -493,10 +310,8 @@ export function useIfcViewer(file: File) {
         const d = sub(s.t, s.p);
         const dist = Math.max(len(d), 0.5);
         const f = norm(d);
-        let yaw = Math.atan2(f.x, f.z);
-        let pitch = Math.asin(clamp(f.y, -1, 1));
-        yaw -= dx * LOOK_SENS; // drag right = look right
-        pitch = clamp(pitch - dy * LOOK_SENS, -1.45, 1.45);
+        const yaw = Math.atan2(f.x, f.z) - dx * LOOK_SENS; // drag right = look right
+        const pitch = clamp(Math.asin(clamp(f.y, -1, 1)) - dy * LOOK_SENS, -1.45, 1.45);
         const nf: V3 = {
           x: Math.sin(yaw) * Math.cos(pitch),
           y: Math.sin(pitch),
@@ -510,32 +325,19 @@ export function useIfcViewer(file: File) {
         const up0: V3 = { x: 0, y: 1, z: 0 };
         const viewDir = norm(sub(s.t, s.p));
         const right = norm(cross(viewDir, up0));
-        const fwd =
-          modeRef.current === "walk"
-            ? norm({ x: viewDir.x, y: 0, z: viewDir.z })
-            : viewDir;
+        const fwd = modeRef.current === "walk" ? norm({ x: viewDir.x, y: 0, z: viewDir.z }) : viewDir;
         const speed = radius * MOVE_SPEED * SPEEDS[speedRef.current];
-        const m = add(
-          add(mul(fwd, my * speed * dt), mul(right, mx * speed * dt)),
-          mul(up0, mv * speed * dt),
-        );
+        const m = add(add(mul(fwd, my * speed * dt), mul(right, mx * speed * dt)), mul(up0, mv * speed * dt));
         applyPose(add(s.p, m), add(s.t, m));
       };
 
-      // ---- Camera glide for Home / Views / Focus / Drawings ----
+      // ---- Camera glide for Home / Views / Focus ----
       type Anim = { t0: number; dur: number; fp: V3; ft: V3; tp: V3; tt: V3 };
       let anim: Anim | null = null;
       const moveTo = (tp: V3, tt: V3) => {
         const s = snap();
         if (!s.p || !s.t) return applyPose(tp, tt);
-        anim = {
-          t0: performance.now(),
-          dur: MOVE_MS,
-          fp: s.p,
-          ft: s.t,
-          tp,
-          tt,
-        };
+        anim = { t0: performance.now(), dur: MOVE_MS, fp: s.p, ft: s.t, tp, tt };
       };
       const frameBox = (box: Box, dir: V3, pad = 2.4) => {
         const c = centerOf(box);
@@ -560,47 +362,26 @@ export function useIfcViewer(file: File) {
         host,
         canvas,
         renderer,
-        () => ({
-          hiddenIds,
-          isolatedIds,
-          section: sectionRef.current,
-          bounds: b0,
-        }),
+        () => ({ hiddenIds, isolatedIds, section: sectionRef.current, bounds: b0 }),
         signal,
       );
 
       // Things you can walk through: doors, drawings, voids, spaces and type definitions.
       const passable = [
         ...idsOfTypes(store, [
-          "IFCDOOR",
-          "IfcDoor",
-          "IFCDOORSTANDARDCASE",
-          "IfcDoorStandardCase",
-          "IFCANNOTATION",
-          "IfcAnnotation",
+          "IFCDOOR", "IfcDoor", "IFCDOORSTANDARDCASE", "IfcDoorStandardCase", "IFCANNOTATION", "IfcAnnotation",
         ]),
         ...layerIds.openings,
         ...layerIds.spaces,
         ...layerIds.types,
       ];
-      const walker = createWalker(
-        scene,
-        camera,
-        () => new Set([...passable, ...hiddenIds]),
-        host,
-        signal,
-      );
-      const motion = createMotion(
-        host,
-        camera,
-        () => modeRef.current,
-        say,
-        signal,
-      );
+      const walker = createWalker(scene, camera, () => new Set([...passable, ...hiddenIds]), host, signal);
+      const motion = createMotion(host, camera, () => modeRef.current, say, signal);
       const ar = createArWalk(host, camera, () => modeRef.current, say, signal);
       const photo = createCapture(host, canvas, renderer, say, signal);
+      const sheet = createDrawingView(host, canvas, renderer, getText, shift, say, signal);
 
-      let last = performance.now(); // already there
+      let last = performance.now();
       const draw = () => {
         const now = performance.now();
         const dtSec = Math.min(0.1, (now - last) / 1000);
@@ -613,20 +394,14 @@ export function useIfcViewer(file: File) {
           applyPose(lerp(anim.fp, anim.tp, e), lerp(anim.ft, anim.tt, e));
           if (k >= 1) anim = null;
         }
-        if (zoomRate !== 0)
-          zoomBy(
-            -zoomRate * dt60,
-            canvas.clientWidth / 2,
-            canvas.clientHeight / 2,
-          );
+        if (zoomRate !== 0) zoomBy(-zoomRate * dt60, canvas.clientWidth / 2, canvas.clientHeight / 2);
         ar.update();
         if (!ar.active) motion.update();
         if (modeRef.current === "walk" || modeRef.current === "fly") {
           const kx = (keys.has("d") ? 1 : 0) - (keys.has("a") ? 1 : 0);
           const ky = (keys.has("w") ? 1 : 0) - (keys.has("s") ? 1 : 0);
           const kv =
-            (keys.has(" ") || keys.has("e") ? 1 : 0) -
-            (keys.has("q") || keys.has("c") ? 1 : 0);
+            (keys.has(" ") || keys.has("e") ? 1 : 0) - (keys.has("q") || keys.has("c") ? 1 : 0);
           const mx = clamp(moveX + kx, -1, 1);
           const my = clamp(moveY + ky, -1, 1);
           const mv = modeRef.current === "fly" ? clamp(moveV + kv, -1, 1) : 0;
@@ -649,12 +424,7 @@ export function useIfcViewer(file: File) {
           isolatedIds,
           clearColor: BG,
           sectionPlane: cutPlane
-            ? {
-                axis: sec.axis,
-                position: sec.pos,
-                enabled: true,
-                flipped: sec.flip,
-              }
+            ? { axis: sec.axis, position: sec.pos, enabled: true, flipped: sec.flip }
             : undefined,
           clipBox:
             cutBox && b0
@@ -672,8 +442,11 @@ export function useIfcViewer(file: File) {
                   ],
                 }
               : undefined,
+          ...sheet.overrides(hiddenIds, isolatedIds), // must stay last
         });
+        sheet.afterRender();
         measure.update();
+        sheet.update();
         frame = requestAnimationFrame(draw);
       };
       draw();
@@ -694,6 +467,7 @@ export function useIfcViewer(file: File) {
       apiRef.current = {
         home: () =>
           safe("Home", () => {
+            sheet.close();
             const box = modelBox();
             if (!box) return say("Model bounds unavailable");
             camera.setOrbitCenter(null);
@@ -701,56 +475,33 @@ export function useIfcViewer(file: File) {
           }),
         view: (v) =>
           safe(`View ${v}`, () => {
+            sheet.close();
             const box = modelBox();
             if (!box) return say("Model bounds unavailable");
             camera.setOrbitCenter(null);
             frameBox(box, VIEW_DIR[v]);
           }),
-        drawing: (id) =>
-          safe("Drawing", () => {
-            const cam = drawingCams.get(id);
-            const box = modelBox();
-            if (!cam)
-              return say("Drawing camera not ready yet, try again in a moment");
-            if (!box) return say("Model bounds unavailable");
-            camera.setOrbitCenter(null);
-
-            const c = centerOf(box);
-            const diag = Math.max(len(sub(box.max, box.min)), 1);
-            // keep plan views just off the pole so the camera never sits exactly vertical
-            const dir =
-              Math.abs(cam.dir.y) > 0.98
-                ? { ...cam.dir, z: cam.dir.z + 0.02 }
-                : cam.dir;
-            const isPlan =
-              cam.target === "PLAN_VIEW" ||
-              cam.target === "REFLECTED_PLAN_VIEW";
-            const plausible = len(sub(cam.pos, c)) < diag * 3;
-
-            if (!isPlan && plausible) {
-              // real camera position, looking along the drawing's view direction
-              const view = mul(dir, -1);
-              const ahead = dot(sub(c, cam.pos), view);
-              moveTo(
-                cam.pos,
-                add(
-                  cam.pos,
-                  mul(view, ahead > diag * 0.05 ? ahead : diag * 0.5),
-                ),
-              );
-            } else {
-              frameBox(box, dir);
-              if (!isPlan)
-                say(
-                  "Camera position looks off the model, showing its direction only",
-                );
-            }
-          }),
+                drawing: (id) => {
+          if (modeRef.current !== "orbit") {
+            modeRef.current = "orbit";
+            setModeState("orbit");
+            apiRef.current?.modeChanged("orbit");
+          }
+          anim = null;
+          camera.setOrbitCenter(null);
+          sheet
+            .open(
+              id,
+              Object.fromEntries(drawingProps(id)?.map((p) => [p.name, p.value]) ?? []),
+              hiddenIds,
+              drawingDefs.find((d) => d.id === id)?.name,
+            )
+            .catch((e) => say(`Drawing failed: ${String(e)}`));
+        },
         focus: () =>
           safe("Focus", () => {
             if (currentId === null) return say("Tap an object first");
-            const box =
-              currentBox ?? asBox(scene.getEntityBoundingBox(currentId));
+            const box = currentBox ?? asBox(scene.getEntityBoundingBox(currentId));
             if (!box) return say("No bounding box for this object");
             camera.setOrbitCenter(centerOf(box));
             frameBox(box, currentDir(), 2.2);
@@ -779,19 +530,12 @@ export function useIfcViewer(file: File) {
         boxAroundSelection: () =>
           safe("Section box", () => {
             if (currentId === null) return say("Tap an object first");
-            const box =
-              currentBox ?? asBox(scene.getEntityBoundingBox(currentId));
+            const box = currentBox ?? asBox(scene.getEntityBoundingBox(currentId));
             const mb = modelBox();
             if (!box || !mb) return say("No bounding box for this object");
-            const size = Math.max(
-              box.max.x - box.min.x,
-              box.max.y - box.min.y,
-              box.max.z - box.min.z,
-              0.5,
-            );
+            const size = Math.max(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z, 0.5);
             const pad = size * 0.1;
-            const f = (v: number, a: number, b: number) =>
-              clamp((v - a) / Math.max(b - a, 1e-6), 0, 1);
+            const f = (v: number, a: number, b: number) => clamp((v - a) / Math.max(b - a, 1e-6), 0, 1);
             updateSection({
               on: true,
               mode: "box",
@@ -820,13 +564,16 @@ export function useIfcViewer(file: File) {
           moveV = v;
         },
         modeChanged: (m) => {
+          if (m === "walk" || m === "fly") {
+            sheet.close();
+            camera.setOrbitCenter(null);
+          }
           walker.reset(m);
           anim = null;
           moveX = 0;
           moveY = 0;
           moveV = 0;
           zoomRate = 0;
-          if (m === "walk" || m === "fly") camera.setOrbitCenter(null);
         },
       };
 
@@ -841,10 +588,7 @@ export function useIfcViewer(file: File) {
           if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
           const k = e.key.toLowerCase();
           const m = modeRef.current;
-          if (
-            (m === "walk" || m === "fly") &&
-            ["w", "a", "s", "d", " ", "e", "q", "c"].includes(k)
-          ) {
+          if ((m === "walk" || m === "fly") && ["w", "a", "s", "d", " ", "e", "q", "c"].includes(k)) {
             if (k === " ") e.preventDefault();
             keys.add(k);
             return;
@@ -857,11 +601,7 @@ export function useIfcViewer(file: File) {
         },
         { signal },
       );
-      window.addEventListener(
-        "keyup",
-        (e) => keys.delete(e.key.toLowerCase()),
-        { signal },
-      );
+      window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()), { signal });
       window.addEventListener("blur", () => keys.clear(), { signal });
 
       // ---- Pointer handling ----
@@ -892,7 +632,8 @@ export function useIfcViewer(file: File) {
           canvas.setPointerCapture(e.pointerId);
           pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
           if (pointers.size === 1) {
-            wantPan = e.button !== 0 || e.shiftKey || modeRef.current === "pan";
+            // a drawing is locked: one finger pans
+            wantPan = sheet.locked || e.button !== 0 || e.shiftKey || modeRef.current === "pan";
             moved = 0;
           } else if (pointers.size === 2) {
             moved += 100; // cancels tap-to-select
@@ -925,11 +666,7 @@ export function useIfcViewer(file: File) {
             const t = twoFinger();
             const r = canvas.getBoundingClientRect();
             if (lastDist > 0 && t.dist > 0) {
-              zoomBy(
-                Math.log(lastDist / t.dist) * PINCH_GAIN,
-                t.center.x - r.left,
-                t.center.y - r.top,
-              );
+              zoomBy(Math.log(lastDist / t.dist) * PINCH_GAIN, t.center.x - r.left, t.center.y - r.top);
             }
             panBy(t.center.x - lastCenter.x, t.center.y - lastCenter.y);
             lastDist = t.dist;
@@ -941,7 +678,7 @@ export function useIfcViewer(file: File) {
 
       const endPointer = (e: PointerEvent) => {
         pointers.delete(e.pointerId);
-        if (pointers.size === 1) wantPan = modeRef.current === "pan";
+        if (pointers.size === 1) wantPan = sheet.locked || modeRef.current === "pan";
       };
       canvas.addEventListener("pointerup", endPointer, { signal });
       canvas.addEventListener("pointercancel", endPointer, { signal });
@@ -956,16 +693,14 @@ export function useIfcViewer(file: File) {
         },
         { signal, passive: false },
       );
-      canvas.addEventListener("contextmenu", (e) => e.preventDefault(), {
-        signal,
-      });
+      canvas.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
 
       canvas.addEventListener(
         "click",
         async (e) => {
           if (moved > 6) return; // was a drag or pinch
+          const r = canvas.getBoundingClientRect();
           if (measure.active) {
-            const r = canvas.getBoundingClientRect();
             measure.tap(e.clientX - r.left, e.clientY - r.top);
             return;
           }
@@ -973,17 +708,16 @@ export function useIfcViewer(file: File) {
           const isDouble = tapT - lastTapT < DOUBLE_TAP_MS;
           lastTapT = tapT;
 
-          const r = canvas.getBoundingClientRect();
           const hit = await renderer.pick(
             e.clientX - r.left,
             e.clientY - r.top,
-            { hiddenIds, isolatedIds },
+            sheet.visible(hiddenIds, isolatedIds),
           );
           if (signal.aborted) return;
 
           if (!hit) {
-            // double-tap empty space = home view
-            if (isDouble && lastTapId === -1) apiRef.current?.home();
+            // double-tap empty space = home view, but not inside a drawing
+            if (isDouble && lastTapId === -1 && !sheet.active) apiRef.current?.home();
             lastTapId = -1;
             return clearSelection();
           }
@@ -995,7 +729,7 @@ export function useIfcViewer(file: File) {
           selectedIds.add(hit.expressId);
           currentId = hit.expressId;
           currentBox = asBox(scene.getEntityBoundingBox(hit.expressId));
-          if (modeRef.current === "orbit" || modeRef.current === "pan") {
+          if (!sheet.active && (modeRef.current === "orbit" || modeRef.current === "pan")) {
             camera.setOrbitCenter(currentBox ? centerOf(currentBox) : null);
           }
 
@@ -1020,9 +754,7 @@ export function useIfcViewer(file: File) {
       clearInterval(creep);
       if (!signal.aborted) {
         setProgress(null);
-        setError(
-          "Could not load this model. See the browser console for details.",
-        );
+        setError("Could not load this model. See the browser console for details.");
       }
     });
 

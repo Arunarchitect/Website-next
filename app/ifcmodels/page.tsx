@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { authHeader } from "../ifc/loadModel";
+import ShareLinksPanel from "./ShareLinksPanel";
+import type { ShareItem } from "./guestLinksPdf";
 
 // Same origin as the Django API. Adjust the env name if yours differs.
 const API = (process.env.NEXT_PUBLIC_HOST ?? "").replace(/\/$/, "");
@@ -99,6 +101,11 @@ export default function IfcModelsPage() {
   const [query, setQuery] = useState("");
   const [uploading, setUploading] = useState(false);
 
+  // Group sharing
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [shareItems, setShareItems] = useState<ShareItem[] | null>(null);
+  const [sharing, setSharing] = useState(false);
+
   useEffect(() => {
     const ctrl = new AbortController();
     Promise.all([
@@ -144,7 +151,19 @@ export default function IfcModelsPage() {
     );
   }, [inOrg, project, query]);
 
+  // Anyone who can see a model can share it. Only editors can revoke or delete.
+  const selectable = shown;
+  const allSelected = selectable.length > 0 && selectable.every((f) => selected.has(f.id));
+  const selectedCount = files.filter((f) => selected.has(f.id)).length;
+
   const uploadTargets = projects.filter((p) => p.can_upload);
+
+  // Option text for the phone project select
+  const projectOption = (p: ProjectOpt) => (
+    <option key={p.id} value={p.id}>
+      {p.name} ({countByProject.get(p.id) ?? 0})
+    </option>
+  );
 
   const flash = useCallback((msg: string) => {
     setNotice(msg);
@@ -153,11 +172,31 @@ export default function IfcModelsPage() {
 
   const replaceFile = (updated: IfcFile) => setFiles((fs) => fs.map((f) => (f.id === updated.id ? updated : f)));
 
+  const toggle = (id: number) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
+  const toggleAll = () =>
+    setSelected((s) => {
+      const n = new Set(s);
+      selectable.forEach((f) => (allSelected ? n.delete(f.id) : n.add(f.id)));
+      return n;
+    });
+
   async function remove(f: IfcFile) {
     if (!window.confirm(`Delete "${f.name}"? The file is removed from the server and cannot be restored.`)) return;
     try {
       await api(`/api/ifc/${f.id}/`, { method: "DELETE" });
       setFiles((fs) => fs.filter((x) => x.id !== f.id));
+      setSelected((s) => {
+        const n = new Set(s);
+        n.delete(f.id);
+        return n;
+      });
       flash(`Deleted ${f.name}`);
     } catch (e) {
       flash((e as Error).message);
@@ -179,22 +218,6 @@ export default function IfcModelsPage() {
     }
   }
 
-  async function copyGuestLink(f: IfcFile) {
-    try {
-      const updated = await api<IfcFile>(`/api/ifc/${f.id}/share/`, { method: "POST" });
-      replaceFile(updated);
-      const url = `${window.location.origin}${VIEWER}?guest=${updated.guest_access_code}`;
-      try {
-        await navigator.clipboard.writeText(url);
-        flash("Guest link copied. Guests can view but not download.");
-      } catch {
-        flash(`Guest link: ${url}`);
-      }
-    } catch (e) {
-      flash((e as Error).message);
-    }
-  }
-
   async function revokeGuestLink(f: IfcFile) {
     try {
       replaceFile(await api<IfcFile>(`/api/ifc/${f.id}/share/`, { method: "DELETE" }));
@@ -203,6 +226,44 @@ export default function IfcModelsPage() {
       flash((e as Error).message);
     }
   }
+
+  // Guest links for the given models, one after another. Existing links are reused.
+  async function shareFiles(chosen: IfcFile[]) {
+    if (!chosen.length || sharing) return;
+    setSharing(true);
+    const items: ShareItem[] = [];
+    const missing: string[] = []; // no guest link yet, and this user may not create one
+    const failed: string[] = [];
+    for (const f of chosen) {
+      try {
+        let code = f.has_guest_link ? f.guest_access_code : null; // reuse an existing link
+        if (!code && f.can_edit) {
+          const updated = await api<IfcFile>(`/api/ifc/${f.id}/share/`, { method: "POST" });
+          replaceFile(updated);
+          code = updated.guest_access_code;
+        }
+        if (!code) {
+          if (f.can_edit) failed.push(f.name);
+          else missing.push(f.name);
+          continue;
+        }
+        items.push({
+          name: f.name,
+          project: `${f.organisation_name} / ${f.project_name}`,
+          url: `${window.location.origin}${VIEWER}?guest=${code}`,
+        });
+      } catch {
+        failed.push(f.name);
+      }
+    }
+    setSharing(false);
+    const notes: string[] = [];
+    if (missing.length) notes.push(`No guest link yet for ${missing.join(", ")}. Ask an admin to create one.`);
+    if (failed.length) notes.push(`Could not create links for: ${failed.join(", ")}.`);
+    if (notes.length) flash(notes.join(" "));
+    if (items.length) setShareItems(items);
+  }
+  const shareSelected = () => shareFiles(files.filter((f) => selected.has(f.id)));
 
   return (
     <main className="ifm">
@@ -228,6 +289,15 @@ export default function IfcModelsPage() {
           initialProject={project ?? uploadTargets[0]?.id}
           onClose={() => setUploading(false)}
           onDone={(f) => setFiles((fs) => [f, ...fs])}
+        />
+      )}
+
+      {shareItems && (
+        <ShareLinksPanel
+          key={shareItems.map((i) => i.url).join()}
+          items={shareItems}
+          flash={flash}
+          onClose={() => setShareItems(null)}
         />
       )}
 
@@ -257,6 +327,24 @@ export default function IfcModelsPage() {
               </select>
             </label>
           )}
+
+          {/* Phone only: replaces the project list */}
+          <label className="ifm-field ifm-project-select">
+            Project
+            <select
+              value={project ?? ""}
+              onChange={(e) => setProject(e.target.value ? Number(e.target.value) : null)}
+            >
+              <option value="">All projects ({inOrg.length})</option>
+              {org === null && orgs.length > 1
+                ? orgs.map((o) => (
+                    <optgroup key={o.id} label={o.name}>
+                      {projectsInOrg.filter((p) => p.organisation === o.id).map(projectOption)}
+                    </optgroup>
+                  ))
+                : projectsInOrg.map(projectOption)}
+            </select>
+          </label>
 
           <label className="ifm-field">
             Search
@@ -297,6 +385,25 @@ export default function IfcModelsPage() {
         </aside>
 
         <section className="ifm-list" aria-label="Models">
+          {selectable.length > 0 && (
+            <div className="ifm-select">
+              <label>
+                <input type="checkbox" checked={allSelected} onChange={toggleAll} /> Select to share
+              </label>
+              {selectedCount > 0 && (
+                <>
+                  <span>{selectedCount} selected</span>
+                  <button type="button" className="ifm-btn primary" onClick={shareSelected} disabled={sharing}>
+                    {sharing ? "Creating links…" : "Share selected"}
+                  </button>
+                  <button type="button" className="ifm-btn" onClick={() => setSelected(new Set())}>
+                    Clear
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+
           {!loading && shown.length === 0 && (
             <p className="ifm-empty">
               {files.length === 0
@@ -309,12 +416,20 @@ export default function IfcModelsPage() {
 
           {shown.map((f) => (
             <article key={f.id} className="ifm-row">
-              <Link href={`${VIEWER}?model=${f.id}`} className="ifm-open">
-                <span className="ifm-name">{f.name}</span>
-                <span className="ifm-meta">
-                  {f.organisation_name} / {f.project_name}
-                </span>
-              </Link>
+              <div className="ifm-first">
+                <input
+                  type="checkbox"
+                  aria-label={`Select ${f.name}`}
+                  checked={selected.has(f.id)}
+                  onChange={() => toggle(f.id)}
+                />
+                <Link href={`${VIEWER}?model=${f.id}`} className="ifm-open">
+                  <span className="ifm-name">{f.name}</span>
+                  <span className="ifm-meta">
+                    {f.organisation_name} / {f.project_name}
+                  </span>
+                </Link>
+              </div>
               <span className="ifm-facts">
                 {fmtSize(f.size)}
                 <small>
@@ -325,11 +440,11 @@ export default function IfcModelsPage() {
                 <button type="button" className="ifm-btn" onClick={() => download(f)}>
                   Download
                 </button>
+                <button type="button" className="ifm-btn" onClick={() => shareFiles([f])} disabled={sharing}>
+                  Share
+                </button>
                 {f.can_edit && (
                   <>
-                    <button type="button" className="ifm-btn" onClick={() => copyGuestLink(f)}>
-                      {f.has_guest_link ? "Copy guest link" : "Create guest link"}
-                    </button>
                     {f.has_guest_link && (
                       <button type="button" className="ifm-btn" onClick={() => revokeGuestLink(f)}>
                         Revoke link
@@ -522,7 +637,6 @@ const css = `
 .ifm-notice{min-height:20px;margin:8px 0;color:var(--accent);word-break:break-all}
 .ifm-error{color:var(--bad);margin:8px 0}
 .ifm-body{display:grid;grid-template-columns:240px 1fr;gap:32px;align-items:start}
-@media (max-width:760px){.ifm-body{grid-template-columns:1fr;gap:16px}}
 .ifm-side{display:grid;gap:14px}
 .ifm-field{display:grid;gap:4px;color:var(--slate);font-size:13px}
 .ifm select,.ifm input[type=search],.ifm input:not([type]),.ifm input[type=file]{width:100%;padding:8px 10px;font:inherit;color:var(--ink);background:var(--ground);border:1px solid var(--line);border-radius:4px}
@@ -533,8 +647,18 @@ const css = `
 .ifm-projects button.on{background:var(--panel);border-left-color:var(--accent);font-weight:600}
 .ifm-projects small{display:block;color:var(--slate);font-weight:400;font-size:12px}
 .ifm-projects b{font-weight:500;color:var(--slate);font-variant-numeric:tabular-nums}
+.ifm .ifm-project-select{display:none}
+@media (max-width:760px){
+  .ifm-body{grid-template-columns:1fr;gap:16px}
+  .ifm .ifm-project-select{display:grid}
+  .ifm-projects{display:none}
+}
 .ifm-list{border-top:1px solid var(--line)}
+.ifm-select{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line)}
+.ifm-select label{display:flex;align-items:center;gap:6px}
 .ifm-row{display:grid;grid-template-columns:1fr auto;gap:6px 16px;padding:14px 4px;border-bottom:1px solid var(--line)}
+.ifm-first{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.ifm-first input{margin-top:5px}
 .ifm-open{display:grid;gap:2px;color:inherit;text-decoration:none;min-width:0}
 .ifm-name{font-size:16px;font-weight:600;color:var(--accent);overflow-wrap:anywhere}
 .ifm-open:hover .ifm-name{text-decoration:underline}
@@ -548,10 +672,13 @@ const css = `
 .ifm-btn.danger{color:var(--bad)}
 .ifm-empty{padding:28px 4px;color:var(--slate)}
 .ifm-upload{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;align-items:end;padding:16px;margin:12px 0;background:var(--panel);border:1px solid var(--line);border-radius:4px}
-.ifm-upload-go{display:flex;align-items:center;gap:12px}
+.ifm-upload-go{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
 .ifm-upload .ifm-error{grid-column:1/-1;margin:0}
 .ifm-progress{grid-column:1/-1;display:grid;gap:4px;color:var(--slate)}
 .ifm progress{width:100%;height:10px}
 .ifm-done{grid-template-columns:1fr}
 .ifm-done p{margin:0}
+.ifm-share > *{grid-column:1/-1}
+.ifm-share p{margin:0}
+.ifm textarea{width:100%;min-height:180px;padding:8px 10px;font:12px/1.5 ui-monospace,monospace;color:var(--ink);background:var(--ground);border:1px solid var(--line);border-radius:4px;resize:vertical}
 `;
