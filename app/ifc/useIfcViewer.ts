@@ -11,10 +11,11 @@ import { createArWalk } from "./arwalk";
 import { createCapture } from "./capture";
 import { createDrawingView } from "./drawing";
 import {
-  add, asBox, BG, centerOf, clamp, cross, DEBUG, DOUBLE_TAP_MS, idsOfTypes, KIND, len, lerp,
-  LOOK_SENS, mix, MOVE_MS, MOVE_SPEED, mul, norm, OPENING_TYPES, PINCH_GAIN, readDemolishedIds,
-  readShift, SECTION_DEFAULT, SPACE_TYPES, SPEEDS, sub, toV3, typeNameOf, typeProductIds,
-  VIEW_DIR, wait, ZOOM_K,
+  add, asBox, BG, BOOST_DELAY, BOOST_MAX, BOOST_RAMP, centerOf, clamp, cross, DEBUG,
+  DEFAULT_SPEED_IDX, DOUBLE_TAP_MS, idsOfTypes, KIND, len, lerp, LOOK_SENS, mix, MOVE_MS,
+  MOVE_SPEED, mul, norm, OPENING_TYPES, ORBIT_GAIN, PINCH_GAIN, readDemolishedIds, readShift,
+  SECTION_DEFAULT, SPACE_TYPES, SPEEDS, sub, toV3, typeNameOf, typeProductIds, VIEW_DIR, wait,
+  WHEEL_GAIN, WHEEL_MAX, ZOOM_K,
 } from "./ifc-utils";
 import type { Api, Box, DrawingDef, LayerKey, Mode, Panel, SectionState, Selection, V3 } from "./ifc-utils";
 
@@ -22,11 +23,11 @@ export function useIfcViewer(file: File) {
   const hostRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<Api | null>(null);
   const modeRef = useRef<Mode>("orbit");
-  const speedRef = useRef(0);
+  const speedRef = useRef(DEFAULT_SPEED_IDX);
   const sectionRef = useRef<SectionState>(SECTION_DEFAULT);
 
   const [mode, setModeState] = useState<Mode>("orbit");
-  const [speedIdx, setSpeedIdx] = useState(0);
+  const [speedIdx, setSpeedIdx] = useState(DEFAULT_SPEED_IDX);
   const [panel, setPanel] = useState<Panel>(null);
   const [progress, setProgress] = useState<{ label: string; pct: number } | null>({ label: "Starting viewer…", pct: 2 });
   const [elapsed, setElapsed] = useState(0);
@@ -158,7 +159,11 @@ export function useIfcViewer(file: File) {
       if (DEBUG) {
         console.log("layer ids:", { openings: layerIds.openings.size, spaces: layerIds.spaces.size, types: layerIds.types.size });
       }
+
+      // Bumped on every rebuild, so the walker's ignore set is only rebuilt when something changed.
+      let hiddenVersion = 0;
       const rebuildHidden = () => {
+        hiddenVersion++;
         hiddenIds.clear();
         userHidden.forEach((id) => hiddenIds.add(id));
         (Object.keys(layerIds) as LayerKey[]).forEach((k) => {
@@ -217,6 +222,7 @@ export function useIfcViewer(file: File) {
       let moveX = 0;
       let moveY = 0;
       let moveV = 0;
+      let heldFor = 0; // seconds of continuous movement input (drives the speed boost)
       const keys = new Set<string>();
 
       const modelBox = () => asBox(scene.getBounds());
@@ -318,14 +324,14 @@ export function useIfcViewer(file: File) {
         };
         applyPose(s.p, add(s.p, mul(nf, dist)));
       };
-      const move = (mx: number, my: number, mv: number, dt: number) => {
+      const move = (mx: number, my: number, mv: number, dt: number, boost = 1) => {
         const s = snap();
         if (!s.p || !s.t) return;
         const up0: V3 = { x: 0, y: 1, z: 0 };
         const viewDir = norm(sub(s.t, s.p));
         const right = norm(cross(viewDir, up0));
         const fwd = modeRef.current === "walk" ? norm({ x: viewDir.x, y: 0, z: viewDir.z }) : viewDir;
-        const speed = radius * MOVE_SPEED * SPEEDS[speedRef.current];
+        const speed = radius * MOVE_SPEED * SPEEDS[speedRef.current] * boost;
         const m = add(add(mul(fwd, my * speed * dt), mul(right, mx * speed * dt)), mul(up0, mv * speed * dt));
         applyPose(add(s.p, m), add(s.t, m));
       };
@@ -357,24 +363,73 @@ export function useIfcViewer(file: File) {
         }
       };
 
+      // Boxes for Auto measure, built on first use.
+      const itemsOf = (types: string[]) =>
+        idsOfTypes(store, types).flatMap((id) => {
+          const box = asBox(scene.getEntityBoundingBox(id));
+          return box ? [{ id, name: store.entities.getName(id) || `#${id}`, box }] : [];
+        });
+      let autoCache: { rooms: ReturnType<typeof itemsOf>; openings: ReturnType<typeof itemsOf> } | null = null;
+      const autoItems = () =>
+        (autoCache ??= {
+          rooms: itemsOf(["IFCSPACE", "IfcSpace"]),
+          openings: itemsOf([
+            "IFCDOOR", "IfcDoor", "IFCDOORSTANDARDCASE", "IfcDoorStandardCase",
+            "IFCWINDOW", "IfcWindow", "IFCWINDOWSTANDARDCASE", "IfcWindowStandardCase",
+          ]),
+        });
+
       const measure = createMeasure(
         host,
         canvas,
         renderer,
-        () => ({ hiddenIds, isolatedIds, section: sectionRef.current, bounds: b0 }),
+        () => ({
+          hiddenIds,
+          isolatedIds,
+          section: sectionRef.current,
+          bounds: b0,
+          selected: currentBox,
+          get rooms() { return autoItems().rooms; },
+          get openings() { return autoItems().openings; },
+        }),
         signal,
+        say,
       );
 
-      // Things you can walk through: doors, drawings, voids, spaces and type definitions.
+      // Walk straight through: doors, drawings, building element proxies, voids, spaces, type definitions.
       const passable = [
         ...idsOfTypes(store, [
-          "IFCDOOR", "IfcDoor", "IFCDOORSTANDARDCASE", "IfcDoorStandardCase", "IFCANNOTATION", "IfcAnnotation",
+          "IFCDOOR", "IfcDoor", "IFCDOORSTANDARDCASE", "IfcDoorStandardCase",
+          "IFCANNOTATION", "IfcAnnotation",
+          "IFCBUILDINGELEMENTPROXY", "IfcBuildingElementProxy",
         ]),
         ...layerIds.openings,
         ...layerIds.spaces,
         ...layerIds.types,
       ];
-      const walker = createWalker(scene, camera, () => new Set([...passable, ...hiddenIds]), host, signal);
+
+      // Ground only: you stand on these but they never block you sideways.
+      // (If a tall slab acts like a wall or podium, remove the slab types here.)
+      const floorLike = new Set<number>(
+        idsOfTypes(store, [
+          "IFCSLAB", "IfcSlab", "IFCCOVERING", "IfcCovering",
+          "IFCSLABSTANDARDCASE", "IfcSlabStandardCase",
+          "IFCSLABELEMENTEDCASE", "IfcSlabElementedCase",
+        ]),
+      );
+
+      // Cached so the ignore set is not rebuilt every frame.
+      let ignoreCache: Set<number> | null = null;
+      let ignoreVer = -1;
+      const walkIgnore = () => {
+        if (!ignoreCache || ignoreVer !== hiddenVersion) {
+          ignoreCache = new Set([...passable, ...hiddenIds]);
+          ignoreVer = hiddenVersion;
+        }
+        return ignoreCache;
+      };
+
+      const walker = createWalker(scene, camera, walkIgnore, host, signal, () => floorLike, say, (id) => `${typeNameOf(store, id)} "${store.entities.getName(id) || "#" + id}" (#${id})`);
       const motion = createMotion(host, camera, () => modeRef.current, say, signal);
       const ar = createArWalk(host, camera, () => modeRef.current, say, signal);
       const photo = createCapture(host, canvas, renderer, say, signal);
@@ -404,14 +459,18 @@ export function useIfcViewer(file: File) {
           const mx = clamp(moveX + kx, -1, 1);
           const my = clamp(moveY + ky, -1, 1);
           const mv = modeRef.current === "fly" ? clamp(moveV + kv, -1, 1) : 0;
-          if (mx !== 0 || my !== 0 || mv !== 0) anim = null;
+          const moving = mx !== 0 || my !== 0 || mv !== 0;
+          if (moving) anim = null;
+          // Chosen speed at first, faster the longer the input is held, reset on release.
+          heldFor = moving ? heldFor + dtSec : 0;
+          const boost = 1 + clamp((heldFor - BOOST_DELAY) / BOOST_RAMP, 0, 1) * (BOOST_MAX - 1);
           if (ar.active) ar.nudge(mx, my, mv, dtSec);
           else if (modeRef.current === "walk") {
-            if (!anim) walker.update(mx, my, SPEEDS[speedRef.current], dtSec);
-          } else if (mx !== 0 || my !== 0 || mv !== 0) {
-            move(mx, my, mv, dtSec);
+            if (!anim) walker.update(mx, my, SPEEDS[speedRef.current] * boost, dtSec);
+          } else if (moving) {
+            move(mx, my, mv, dtSec, boost);
           }
-        }
+        } else heldFor = 0;
 
         const sec = sectionRef.current;
         const cutPlane = sec.on && sec.mode === "plane";
@@ -572,6 +631,7 @@ export function useIfcViewer(file: File) {
           moveX = 0;
           moveY = 0;
           moveV = 0;
+          heldFor = 0;
           zoomRate = 0;
         },
       };
@@ -657,7 +717,7 @@ export function useIfcViewer(file: File) {
           if (pointers.size === 1) {
             moved += Math.abs(dx) + Math.abs(dy);
             if (wantPan) panBy(dx, dy);
-            else if (modeRef.current === "orbit") camera.orbit(dx, dy);
+            else if (modeRef.current === "orbit") camera.orbit(dx * ORBIT_GAIN, dy * ORBIT_GAIN);
             else if (ar.active) ar.turn(dx);
             else if (motion.active) motion.turn(dx);
             else look(dx, dy);
@@ -688,7 +748,10 @@ export function useIfcViewer(file: File) {
           e.preventDefault();
           anim = null;
           const r = canvas.getBoundingClientRect();
-          zoomBy(e.deltaY, e.clientX - r.left, e.clientY - r.top);
+          // Normalise line/page scrolling to pixels, then scale down and cap.
+          const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1;
+          const d = clamp(e.deltaY * unit * WHEEL_GAIN, -WHEEL_MAX, WHEEL_MAX);
+          zoomBy(d, e.clientX - r.left, e.clientY - r.top);
         },
         { signal, passive: false },
       );

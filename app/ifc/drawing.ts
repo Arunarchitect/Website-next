@@ -185,33 +185,243 @@ function readView(m: Model, id: number, shift: N3): View | null {
   return null;
 }
 
-// Bonsai selector: supports class names and GlobalId lists. Groups with other filters are skipped.
-function select(m: Model, query: string) {
-  const ids = new Set<number>();
-  const classes = new Set<string>();
-  const guids = new Set<string>();
-  for (const group of query.split("+")) {
-    const terms = group
-      .split(",")
-      .map((t) => t.trim())
-      .filter(Boolean);
-    if (terms.every((t) => /^[0-9A-Za-z_$]{22}$/.test(t)))
-      terms.forEach((t) => guids.add(t));
-    else if (terms.length === 1 && /^Ifc\w+$/.test(terms[0])) {
-      const c = terms[0].toUpperCase();
-      classes.add(c).add(`${c}STANDARDCASE`);
-    }
+// ---- Bonsai selector: class, GlobalId, location, type, material, attributes, Pset.Prop, Status ----
+type Index = {
+  parent: Map<number, number>;           // element -> container / aggregate parent
+  elements: Set<number>;                 // things that can be selected without a class
+  typeOf: Map<number, number>;
+  psets: Map<number, number[]>;
+  materials: Map<number, number[]>;
+};
+const indexCache = new WeakMap<Model, Index>();
+
+const SPATIAL = new Set(["IFCPROJECT", "IFCSITE", "IFCBUILDING", "IFCBUILDINGSTOREY", "IFCSPACE"]);
+// Abstract/parent classes -> concrete ones. Extend as needed.
+const FAMILY: Record<string, string[]> = {
+  IFCFLOWSEGMENT: ["IFCPIPESEGMENT", "IFCDUCTSEGMENT", "IFCCABLESEGMENT", "IFCCABLECARRIERSEGMENT"],
+  IFCFLOWFITTING: ["IFCPIPEFITTING", "IFCDUCTFITTING", "IFCCABLEFITTING", "IFCCABLECARRIERFITTING", "IFCJUNCTIONBOX"],
+  IFCFLOWTERMINAL: ["IFCSANITARYTERMINAL", "IFCWASTETERMINAL", "IFCAIRTERMINAL", "IFCLIGHTFIXTURE", "IFCOUTLET", "IFCSTACKTERMINAL", "IFCFIRESUPPRESSIONTERMINAL", "IFCELECTRICAPPLIANCE"],
+  IFCDISTRIBUTIONFLOWELEMENT: ["IFCFLOWSEGMENT", "IFCFLOWFITTING", "IFCFLOWTERMINAL", "IFCFLOWCONTROLLER", "IFCFLOWMOVINGDEVICE", "IFCFLOWSTORAGEDEVICE", "IFCFLOWTREATMENTDEVICE", "IFCENERGYCONVERSIONDEVICE"],
+  IFCBUILDINGELEMENT: ["IFCWALL", "IFCSLAB", "IFCBEAM", "IFCCOLUMN", "IFCDOOR", "IFCWINDOW", "IFCROOF", "IFCSTAIR", "IFCSTAIRFLIGHT", "IFCRAILING", "IFCRAMP", "IFCCOVERING", "IFCPLATE", "IFCMEMBER", "IFCFOOTING", "IFCPILE", "IFCCURTAINWALL", "IFCBUILDINGELEMENTPROXY"],
+};
+const expandClass = (c: string): string[] => [
+  c, `${c}STANDARDCASE`, `${c}ELEMENTEDCASE`,
+  ...(FAMILY[c] ?? []).flatMap(expandClass),
+];
+
+const str = (s?: string) => {
+  s = (s ?? "").trim();
+  return s.startsWith("'") ? s.slice(1, -1).replace(/''/g, "'") : s;
+};
+// IFCLABEL('x') -> x, (IFCLABEL('x')) -> x, .T. -> true, .DEMOLISH. -> DEMOLISH
+const unwrap = (s?: string) => {
+  s = (s ?? "").trim();
+  if (s.startsWith("(")) s = list(s)[0] ?? "";
+  const w = /^[A-Z0-9_]+\(([\s\S]*)\)$/i.exec(s);
+  if (w) s = w[1];
+  s = str(s);
+  if (s === ".T.") return "true";
+  if (s === ".F.") return "false";
+  return /^\.[\w]+\.$/.test(s) ? s.slice(1, -1) : s;
+};
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Quote- and bracket-aware split.
+function splitSel(s: string, sep: string) {
+  const out: string[] = [];
+  let q = "", depth = 0, start = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c === q) q = ""; continue; }
+    if (c === '"' || c === "'") q = c;
+    else if (c === "(" || c === "[") depth++;
+    else if (c === ")" || c === "]") depth--;
+    else if (c === sep && depth === 0) { out.push(s.slice(start, i).trim()); start = i + 1; }
   }
-  m.ents.forEach((e, id) => {
-    if (
-      classes.has(e.type) ||
-      (guids.size && e.args[0] === "'" && guids.has(e.args.slice(1, 23)))
-    )
-      ids.add(id);
-  });
-  return ids;
+  out.push(s.slice(start).trim());
+  return out;
 }
 
+function indexOf(m: Model): Index {
+  const hit = indexCache.get(m);
+  if (hit) return hit;
+  const ix: Index = { parent: new Map(), elements: new Set(), typeOf: new Map(), psets: new Map(), materials: new Map() };
+  const push = (map: Map<number, number[]>, k: number, v: number) => {
+    const a = map.get(k);
+    a ? a.push(v) : map.set(k, [v]);
+  };
+  const refs = (s?: string) => (s?.startsWith("(") ? list(s).map(ref) : [ref(s)]);
+  m.ents.forEach((e, id) => {
+    switch (e.type) {
+      case "IFCRELCONTAINEDINSPATIALSTRUCTURE": {
+        const a = split(e.args);
+        const parent = ref(a[5]);
+        refs(a[4]).forEach((c) => { ix.parent.set(c, parent); ix.elements.add(c); });
+        break;
+      }
+      case "IFCRELAGGREGATES": {
+        const a = split(e.args);
+        const parent = ref(a[4]);
+        refs(a[5]).forEach((c) => {
+          ix.parent.set(c, parent);
+          if (!SPATIAL.has(m.ents.get(c)?.type ?? "")) ix.elements.add(c);
+        });
+        break;
+      }
+      case "IFCRELDEFINESBYTYPE": {
+        const a = split(e.args);
+        refs(a[4]).forEach((o) => { ix.typeOf.set(o, ref(a[5])); ix.elements.add(o); });
+        break;
+      }
+      case "IFCRELDEFINESBYPROPERTIES": {
+        const a = split(e.args);
+        refs(a[5]).forEach((p) => refs(a[4]).forEach((o) => push(ix.psets, o, p)));
+        break;
+      }
+      case "IFCRELASSOCIATESMATERIAL": {
+        const a = split(e.args);
+        refs(a[4]).forEach((o) => push(ix.materials, o, ref(a[5])));
+        break;
+      }
+    }
+  });
+  indexCache.set(m, ix);
+  return ix;
+}
+
+function materialNames(m: Model, id: number, depth = 0, out: string[] = []) {
+  const e = m.ents.get(id);
+  if (!e || depth > 4) return out;
+  if (e.type === "IFCMATERIAL") out.push(str(split(e.args)[0]));
+  else for (const r of e.args.match(/#\d+/g) ?? []) materialNames(m, Number(r.slice(1)), depth + 1, out);
+  return out;
+}
+
+function propsOf(m: Model, ix: Index, id: number) {
+  const out = new Map<string, string>();
+  for (const ps of ix.psets.get(id) ?? []) {
+    const pe = m.ents.get(ps);
+    if (pe?.type !== "IFCPROPERTYSET") continue;
+    const a = split(pe.args);
+    const pname = str(a[2]);
+    if (!a[4]?.startsWith("(")) continue;
+    for (const r of list(a[4])) {
+      const pr = m.ents.get(ref(r));
+      if (!pr) continue;
+      const b = split(pr.args);
+      if (pr.type === "IFCPROPERTYSINGLEVALUE" || pr.type === "IFCPROPERTYENUMERATEDVALUE")
+        out.set(`${pname}.${str(b[0])}`.toLowerCase(), unwrap(b[2]));
+    }
+  }
+  return out;
+}
+
+// Value matcher: "text", bare text, * wildcards, /regex/, and = != > < >= <=
+function matcher(op: string, raw: string) {
+  const v = raw.trim();
+  const q = /^"([\s\S]*)"$/.exec(v);
+  const rx = /^\/([\s\S]+)\/$/.exec(v);
+  let eq: (s: string) => boolean;
+  try {
+    if (rx) { const r = new RegExp(rx[1], "i"); eq = (s) => r.test(s); }
+    else {
+      const t = (q ? q[1] : v).toLowerCase();
+      if (t.includes("*")) {
+        const r = new RegExp("^" + t.split("*").map(escapeRe).join(".*") + "$", "i");
+        eq = (s) => r.test(s);
+      } else eq = (s) => s.toLowerCase() === t;
+    }
+  } catch { eq = () => false; }
+  const n = Number(q ? q[1] : v);
+  return (vals: string[]) => {
+    if (op === "=") return vals.some(eq);
+    if (op === "!=") return !vals.some(eq);
+    return vals.some((s) => {
+      const x = Number(s);
+      if (isNaN(x) || isNaN(n)) return false;
+      return op === ">" ? x > n : op === "<" ? x < n : op === ">=" ? x >= n : x <= n;
+    });
+  };
+}
+
+const ATTR_INDEX: Record<string, number> = { globalid: 0, name: 2, description: 3, objecttype: 4, tag: 7 };
+
+function select(m: Model, query: string) {
+  const ix = indexOf(m);
+  const ids = new Set<number>();
+
+  for (const group of splitSel(query, "+")) {
+    const terms = splitSel(group, ",").filter(Boolean);
+    if (!terms.length) continue;
+
+    const classes = new Set<string>();
+    const notClasses = new Set<string>();
+    const guids = new Set<string>();
+    const preds: ((id: number, e: Ent) => boolean)[] = [];
+    let valid = true;
+
+    for (const term of terms) {
+      const cm = /^(!?)(Ifc\w+)$/i.exec(term);
+      if (cm) {
+        const set = cm[1] ? notClasses : classes;
+        expandClass(cm[2].toUpperCase()).forEach((c) => set.add(c));
+        continue;
+      }
+      if (/^[0-9A-Za-z_$]{22}$/.test(term)) { guids.add(term); continue; }
+
+      const fm = /^([^=!<>"']+?)\s*(!=|>=|<=|=|>|<)\s*([\s\S]+)$/.exec(term);
+      if (!fm) { valid = false; console.warn("selector: cannot parse", term); break; }
+      const key = fm[1].trim().toLowerCase();
+      const test = matcher(fm[2], fm[3]);
+
+      if (key === "location" || key === "parent") {
+        preds.push((id) => {
+          const names: string[] = [];
+          let p = ix.parent.get(id), n = 0;
+          while (p !== undefined && n++ < 20) {
+            names.push(str(argsOf(m, p)[2]));
+            p = ix.parent.get(p);
+          }
+          return test(names);
+        });
+      } else if (key === "type") {
+        preds.push((id) => {
+          const t = ix.typeOf.get(id);
+          return test(t === undefined ? [] : [str(argsOf(m, t)[2])]);
+        });
+      } else if (key === "class") {
+        preds.push((_id, e) => test([e.type]));
+      } else if (key === "material") {
+        preds.push((id) => {
+          const t = ix.typeOf.get(id);
+          const src = [...(ix.materials.get(id) ?? []), ...(t !== undefined ? ix.materials.get(t) ?? [] : [])];
+          return test(src.flatMap((r) => materialNames(m, r)));
+        });
+      } else if (key in ATTR_INDEX) {
+        preds.push((id) => test([str(argsOf(m, id)[ATTR_INDEX[key]])]));
+      } else {
+        // Pset.Prop, plus "Status" as shorthand for EPset_Status.Status
+        const pk = key === "status" ? "epset_status.status" : key;
+        if (!pk.includes(".")) { valid = false; console.warn("selector: unknown filter", term); break; }
+        preds.push((id) => {
+          const v = propsOf(m, ix, id).get(pk);
+          return test(v === undefined ? [] : [v]);
+        });
+      }
+    }
+    if (!valid) continue; // an unparseable group matches nothing instead of everything
+
+    const hasId = classes.size > 0 || guids.size > 0;
+    const base: Iterable<number> = hasId ? m.ents.keys() : ix.elements;
+    for (const id of base) {
+      const e = m.ents.get(id);
+      if (!e || notClasses.has(e.type)) continue;
+      if (hasId && !(classes.has(e.type) || (guids.size > 0 && e.args[0] === "'" && guids.has(e.args.slice(1, 23))))) continue;
+      if (preds.every((p) => p(id, e))) ids.add(id);
+    }
+  }
+  return ids;
+}
 export function createDrawingView(
   host: HTMLElement,
   canvas: HTMLCanvasElement,
@@ -503,6 +713,11 @@ export function createDrawingView(
       include = inc ? select(model, inc) : null;
       if (include && include.size === 0) include = null;
       exclude = select(model, String(props.Exclude ?? ""));
+
+      // ---- debug logs (paste here) ----
+      console.log("include", inc, "->", include?.size, "exclude", String(props.Exclude), "->", exclude.size);
+      console.log("pipes:", [...(include ?? [])].filter((i) => model!.ents.get(i)?.type.startsWith("IFCPIPE")).length);
+
       bar.style.display = "flex";
       place();
       const count = notes.load(model, id, [shift.x, shift.y, shift.z], scale, {

@@ -115,11 +115,18 @@ export const PINCH_GAIN = 700;
 export const ZOOM_K = 0.0014;
 export const ZOOM_LEVER_MAX = 25;
 export const ZOOM_BUTTON_RATE = 10;
+export const WHEEL_GAIN = 0.2; // mouse wheel zoom: lower = slower per scroll
+export const WHEEL_MAX = 30; // cap per wheel event, so a fast scroll can't jump
+export const ORBIT_GAIN = 1; // drag rotation speed: 1 = unchanged, lower = slower (try 0.6)
+export const BOOST_DELAY = 1.5; // seconds held at normal speed before it starts speeding up
+export const BOOST_RAMP = 3; // seconds to go from normal to top speed
+export const BOOST_MAX = 3; // top speed, as a multiple of the chosen speed
 export const MOVE_MS = 350;
 export const LOOK_SENS = 0.005;
 export const MOVE_SPEED = 0.3; // model radii per second at normal speed
 export const SPEEDS = [0.3, 1, 3] as const;
 export const SPEED_LABELS = ["Slow", "Normal", "Fast"] as const;
+export const DEFAULT_SPEED_IDX = 1; // start on "Normal"
 export const DOUBLE_TAP_MS = 350;
 export const DEBUG = true;
 

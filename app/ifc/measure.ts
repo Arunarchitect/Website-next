@@ -1,15 +1,28 @@
 import type { Renderer } from "@ifc-lite/renderer";
-import { mix } from "./ifc-utils";
+import { centerOf, mix } from "./ifc-utils";
 import type { Box, SectionState, V3 } from "./ifc-utils";
 
 type Hit = { p: V3; kind: string };
 type Line = { a: Hit; b: Hit };
+export type AutoItem = { id: number; name: string; box: Box };
 type ViewState = {
   hiddenIds: Set<number>;
   isolatedIds: Set<number> | null;
   section: SectionState;
   bounds: Box | null;
+  selected: Box | null; // box of the tapped object, if any
+  rooms: AutoItem[]; // IfcSpace boxes
+  openings: AutoItem[]; // doors and windows
 };
+// Auto-measure results. Dim = a dimension line, Tag = a text label. Both follow the camera.
+type Dim = { a: V3; b: V3; prefix: string; color: string };
+type Tag = { p: V3; lines: (f: (m: number) => string, imperial: boolean) => string[]; color: string };
+
+const SEL = "#0284c7"; // selected object
+const ALL = "#7c3aed"; // overall model
+const ROOM = "#0d9488"; // rooms
+const OPEN = "#ea580c"; // doors / windows
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
 // Axis names follow IFC (Z up). The renderer is Y up: IFC X = x, IFC Y = z, IFC Z = y.
 // Each mode lists which renderer components [x, y, z] the second point may move along.
@@ -38,6 +51,7 @@ export function createMeasure(
   renderer: Renderer,
   view: () => ViewState,
   signal: AbortSignal,
+  say: (msg: string) => void,
 ) {
   let active = false;
   let imperial = false;
@@ -48,6 +62,8 @@ export function createMeasure(
   let mode = 0;
   let showBox = false;
   let hoverFrame = 0;
+  let dims: Dim[] = [];
+  let tags: Tag[] = [];
 
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4";
@@ -85,18 +101,31 @@ export function createMeasure(
   const clear = button("Clear", () => {
     lines.length = 0;
     start = null;
+    dims = [];
+    tags = [];
   });
   const boxBtn = button("Show box", () => {
     showBox = !showBox;
     boxBtn.classList.toggle("on", showBox);
   });
+  const autoBtn = button("📐 Auto", () => runAuto());
+    const closeStrip = () => {
+    setActive(false);
+    bar.classList.remove("open");
+    tools.classList.remove("on");
+  };
+  button("✕ Close", closeStrip);
 
   function setActive(on: boolean) {
     active = on;
     start = null;
     hover = null;
+    if (!on) {
+      dims = [];
+      tags = [];
+    }
     toggle.classList.toggle("on", on);
-    for (const b of [axis, unit, undo, clear]) b.style.display = on ? "" : "none";
+    for (const b of [axis, unit, undo, clear, autoBtn]) b.style.display = on ? "" : "none";
     canvas.style.cursor = on ? "crosshair" : "";
   }
   function undoLast() {
@@ -191,9 +220,149 @@ export function createMeasure(
       .join("");
   }
 
+  // ---- Auto measure ----
+  // Axis mapping: IFC X = renderer x (width), IFC Y = renderer z (depth), IFC Z = renderer y (height).
+  const camPos = (): V3 | null => {
+    const c = renderer.getCamera() as unknown as { getPosition: () => V3 | undefined };
+    const p = c.getPosition();
+    return p ? { x: p.x, y: p.y, z: p.z } : null;
+  };
+  const sizeOf = (b: Box) => ({ w: b.max.x - b.min.x, h: b.max.y - b.min.y, d: b.max.z - b.min.z });
+  const away = (a: V3, b: V3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
+  // Width, depth and height along the three edges that meet at the box corner nearest the camera.
+  function boxDims(b: Box, color: string, names: [string, string, string]) {
+    const cam = camPos();
+    const sx = cam && cam.x > (b.min.x + b.max.x) / 2 ? b.max.x : b.min.x;
+    const sz = cam && cam.z > (b.min.z + b.max.z) / 2 ? b.max.z : b.min.z;
+    const y0 = b.min.y;
+    dims.push(
+      { a: { x: b.min.x, y: y0, z: sz }, b: { x: b.max.x, y: y0, z: sz }, prefix: names[0], color },
+      { a: { x: sx, y: y0, z: b.min.z }, b: { x: sx, y: y0, z: b.max.z }, prefix: names[1], color },
+      { a: { x: sx, y: y0, z: sz }, b: { x: sx, y: b.max.y, z: sz }, prefix: names[2], color },
+    );
+  }
+
+  function runAuto() {
+    const v = view();
+    dims = [];
+    tags = [];
+    start = null;
+
+    // 1) An object is selected: measure that object.
+    if (v.selected) {
+      const sel = v.selected;
+      boxDims(sel, SEL, ["W", "D", "H"]);
+      const { w, h, d } = sizeOf(sel);
+      const c = centerOf(sel);
+      tags.push({
+        p: { x: c.x, y: sel.max.y, z: c.z },
+        color: SEL,
+        lines: (f) => [`${f(w)} × ${f(d)} × ${f(h)}`],
+      });
+      return say("Selected object measured: W × D × H");
+    }
+
+    // 2) Nothing selected: measure the whole scene.
+    const cam = camPos();
+    const near = (b: Box) => (cam ? away(cam, centerOf(b)) : 0);
+
+    if (v.bounds) boxDims(v.bounds, ALL, ["Length", "Width", "Height"]);
+
+    const rooms = v.rooms
+      .filter((r) => {
+        const s = sizeOf(r.box);
+        return s.w > 0.5 && s.d > 0.5 && s.h > 0.5;
+      })
+      .sort((a, b) => near(a.box) - near(b.box))
+      .slice(0, 40);
+
+    for (const r of rooms) {
+      const { box } = r;
+      const { w, d } = sizeOf(box);
+      const c = centerOf(box);
+      const y = box.min.y + 0.02;
+      const inset = Math.min(0.2, w * 0.1, d * 0.1);
+      dims.push(
+        // clear width and depth, offset from the centre so labels don't collide with the room tag
+        { a: { x: box.min.x, y, z: c.z - d * 0.25 }, b: { x: box.max.x, y, z: c.z - d * 0.25 }, prefix: "", color: ROOM },
+        { a: { x: c.x + w * 0.25, y, z: box.min.z }, b: { x: c.x + w * 0.25, y, z: box.max.z }, prefix: "", color: ROOM },
+        // clear height, floor to ceiling
+        {
+          a: { x: box.min.x + inset, y: box.min.y, z: box.min.z + inset },
+          b: { x: box.min.x + inset, y: box.max.y, z: box.min.z + inset },
+          prefix: "H",
+          color: ROOM,
+        },
+      );
+      tags.push({
+        p: { x: c.x, y, z: c.z },
+        color: ROOM,
+        lines: (_f, imp) => [r.name, imp ? `${(w * d * 10.7639).toFixed(1)} ft²` : `${(w * d).toFixed(2)} m²`],
+      });
+    }
+
+    const openings = v.openings
+      .filter((o) => !v.hiddenIds.has(o.id))
+      .sort((a, b) => near(a.box) - near(b.box))
+      .slice(0, 60);
+    let shown = 0;
+    for (const o of openings) {
+      const { w, h, d } = sizeOf(o.box);
+      const width = Math.max(w, d);
+      if (width < 0.3 || h < 0.3) continue;
+      const c = centerOf(o.box);
+      shown++;
+      tags.push({
+        p: { x: c.x, y: o.box.max.y, z: c.z },
+        color: OPEN,
+        lines: (f) => [`${f(width)} × ${f(h)}`],
+      });
+    }
+
+    if (!dims.length && !tags.length) return say("Nothing to measure");
+    say(
+      rooms.length
+        ? `Overall size, ${rooms.length} rooms and ${shown} openings measured`
+        : `No rooms (IfcSpace) found: overall size and ${shown} openings measured`,
+    );
+  }
+
+  function autoSvg() {
+    if (!dims.length && !tags.length) return "";
+    const f = imperial ? feetInches : metres;
+    const label = (x: number, y: number, t: string, size: number, color: string) =>
+      `<text x="${x}" y="${y}" text-anchor="middle" font-size="${size}" font-weight="700" fill="${color}" stroke="#fff" stroke-width="4" paint-order="stroke">${esc(t)}</text>`;
+    let out = "";
+    for (const d of dims) {
+      const s = project(d.a);
+      const e = project(d.b);
+      if (!s || !e) continue;
+      const px = Math.hypot(e.x - s.x, e.y - s.y);
+      if (px < 6) continue; // edge-on, nothing to show
+      out +=
+        `<line x1="${s.x}" y1="${s.y}" x2="${e.x}" y2="${e.y}" stroke="${d.color}" stroke-width="2"/>` +
+        `<circle cx="${s.x}" cy="${s.y}" r="3" fill="#fff" stroke="${d.color}" stroke-width="2"/>` +
+        `<circle cx="${e.x}" cy="${e.y}" r="3" fill="#fff" stroke="${d.color}" stroke-width="2"/>`;
+      if (px > 28) {
+        const len = away(d.a, d.b);
+        out += label((s.x + e.x) / 2, (s.y + e.y) / 2 - 6, `${d.prefix ? d.prefix + " " : ""}${f(len)}`, 12, d.color);
+      }
+    }
+    for (const t of tags) {
+      const s = project(t.p);
+      if (!s) continue;
+      const ls = t.lines(f, imperial);
+      ls.forEach((l, i) => {
+        out += label(s.x, s.y + (i - (ls.length - 1) / 2) * 14, l, i === 0 ? 12 : 11, t.color);
+      });
+    }
+    return out;
+  }
+
   // Called every frame so the lines follow the camera.
   function update() {
-    let out = sectionBox() + lines.map((l) => segment(l.a, l.b, false)).join("");
+    let out = sectionBox() + lines.map((l) => segment(l.a, l.b, false)).join("") + autoSvg();
     if (start) out += hover ? segment(start, constrain(start, hover), true) : marker(start);
     else if (hover) out += marker(hover);
     if (out !== drawn) svg.innerHTML = drawn = out;
@@ -224,14 +393,14 @@ export function createMeasure(
     { signal },
   );
 
-  window.addEventListener(
+   window.addEventListener(
     "keydown",
     (e) => {
-      if (!active) return;
       if (e.key === "Escape") {
         if (start) start = null;
-        else setActive(false);
-      } else if (e.key === "Backspace") undoLast();
+        else if (active) setActive(false);
+        else if (bar.classList.contains("open")) closeStrip();
+      } else if (active && e.key === "Backspace") undoLast();
     },
     { signal },
   );
