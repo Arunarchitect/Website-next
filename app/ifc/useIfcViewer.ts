@@ -207,7 +207,6 @@ export function useIfcViewer(file: File) {
           id,
           name: store.entities.getName(id) || `Drawing #${id}`,
           kind: KIND[target] ?? (target || "Other"),
-          target,
         });
       });
       drawingDefs.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
@@ -481,7 +480,7 @@ export function useIfcViewer(file: File) {
             camera.setOrbitCenter(null);
             frameBox(box, VIEW_DIR[v]);
           }),
-                drawing: (id) => {
+        drawing: (id) => {
           if (modeRef.current !== "orbit") {
             modeRef.current = "orbit";
             setModeState("orbit");

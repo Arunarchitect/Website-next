@@ -19,6 +19,18 @@ export type View = {
   box: boolean;
 };
 
+// Extra methods the runtime camera exposes but the renderer typings omit.
+type CameraExtras = {
+  getPosition: () => { x: number; y: number; z: number } | undefined;
+  getTarget: () => { x: number; y: number; z: number } | undefined;
+  getUp: () => { x: number; y: number; z: number } | undefined;
+  getOrthoSize?: () => number | undefined;
+  setPosition: (x: number, y: number, z: number) => void;
+  setTarget: (x: number, y: number, z: number) => void;
+  setUp: (x: number, y: number, z: number) => void;
+  setOrthoSize: (size: number) => void;
+};
+
 export const add = (a: N3, b: N3): N3 => [
   a[0] + b[0],
   a[1] + b[1],
@@ -252,7 +264,7 @@ export function createDrawingView(
   const orbitBtn = button(() => {
     free = !free;
     if (free && view) {
-      const c = camera as any;
+      const c = camera as unknown as CameraExtras;
       const pos = c.getPosition();
       const tgt = c.getTarget();
       if (pos && tgt) {
@@ -300,7 +312,7 @@ export function createDrawingView(
 
   // Switch projection where the camera is, without refitting.
   function switchProjection() {
-    const c = camera as any;
+    const c = camera as unknown as CameraExtras;
     const pos = c.getPosition();
     const tgt = c.getTarget();
     if (ortho && pos && tgt) {
@@ -332,13 +344,13 @@ export function createDrawingView(
   // Renders the plan pose at high resolution and returns it placed on the sheet.
   async function snapshot(sheet: Sheet): Promise<Sheet["image"]> {
     const v = view!;
-    const c = camera as any;
+    const c = camera as unknown as CameraExtras;
     const saved = {
       pos: c.getPosition(),
       tgt: c.getTarget(),
       up: c.getUp(),
       mode: camera.getProjectionMode(),
-      size: c.getOrthoSize?.() as number | undefined,
+      size: c.getOrthoSize?.(),
       ortho,
     };
     const cw = canvas.clientWidth;
