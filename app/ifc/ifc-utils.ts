@@ -78,6 +78,7 @@ export type Api = {
   setMove(x: number, y: number): void; // x = strafe right, y = forward
   setVertical(v: number): void; // 1 up, -1 down, 0 stop
   modeChanged(m: Mode): void;
+  fitAll: () => void;
 };
 
 // ---------- Constants ----------

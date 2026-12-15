@@ -659,6 +659,29 @@ export function createDrawingView(
     label();
   }
 
+    // Fit the whole sheet in the window. Stays in the drawing (unlike close()).
+  function fit() {
+    if (!view) return;
+    if (!free) return place(); // locked plan: exact plan pose
+
+    // Free orbit: keep the viewing direction, only re-centre and re-zoom.
+    const c = camera as unknown as CameraExtras;
+    const { p, z, w, h, depth } = view;
+    const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
+    const half = Math.max(h / 2, w / 2 / aspect) * 1.05;
+    const target = add(p, mul(z, -depth / 2));
+    const pos = c.getPosition();
+    const dir: N3 = pos
+      ? norm([pos.x - target[0], pos.y - target[1], pos.z - target[2]])
+      : z;
+    const dist = ortho
+      ? depth / 2 + Math.max(w, h)
+      : half / Math.tan(fovRad() / 2);
+    c.setTarget(...target);
+    c.setPosition(...add(target, mul(dir, dist)));
+    if (ortho) c.setOrthoSize(half);
+  }
+
   function close() {
     if (!view) return;
     view = null;
@@ -691,6 +714,7 @@ export function createDrawingView(
     },
     afterRender,
     close,
+    fit,
     // hidden: express ids switched off by the viewer (layers, user), so their Plan symbols are not drawn.
     async open(
       id: number,

@@ -5,6 +5,7 @@ import type { Sequence, Task, SchedulePerson } from "./data";
 import AssigneePicker from "./AssigneePicker";
 import { SEQUENCE_TYPES, type SequenceType } from "./data";
 import {
+  addDays,
   durationDays,
   durationWorkdays,
   toDay,
@@ -649,6 +650,11 @@ export function ActivityEditorModal({
     task.calendarMode ?? "WORKING",
   );
 
+  const [fixedStart, setFixedStart] = useState(!!task.fixedStart);
+  const [fixedFinish, setFixedFinish] = useState(!!task.fixedFinish);
+  // Both dates pinned: duration is derived, not editable.
+  const bothFixed = fixedStart && fixedFinish && !task.isMilestone;
+
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   // Group heads: dates, progress, baseline and actuals come from the children.
@@ -708,6 +714,14 @@ export function ActivityEditorModal({
   }, [onClose]);
 
   // ── Linked date / duration handlers ────────────────────────────────────
+  // Mirror of recomputeFinish: count BACK from a pinned finish.
+  const startFromFinish = (f: string, d: number): string => {
+    const n = Math.max(1, Math.round(d));
+    if (!wd) return addDays(f, -(n - 1));
+    let s = prevWorkday(f, calendar);
+    for (let i = 0; i < n - 1; i++) s = prevWorkday(addDays(s, -1), calendar);
+    return s;
+  };
 
   const recomputeFinish = (nextStart: string, nextDuration: number): string => {
     const d = Math.max(1, Math.round(nextDuration));
@@ -721,15 +735,30 @@ export function ActivityEditorModal({
     if (!v) return;
     const s = wd ? nextWorkday(v, calendar) : v;
     setStart(s);
+    if (fixedFinish) {
+      // finish is pinned: moving the start changes the duration instead
+      if (s > finish) {
+        setFinish(s);
+        setDuration(1);
+      } else {
+        setDuration(
+          wd
+            ? Math.max(1, countWorkdays(s, finish, calendar))
+            : daysBetween(s, finish),
+        );
+      }
+      return;
+    }
     setFinish(recomputeFinish(s, duration));
   };
 
   const onDurationCommit = (n: number) => {
+    if (bothFixed) return; // duration is derived from the two fixed dates
     const d = Math.max(1, Math.round(n));
     setDuration(d);
-    setFinish(recomputeFinish(start, d));
+    if (fixedFinish && !fixedStart) setStart(startFromFinish(finish, d));
+    else setFinish(recomputeFinish(start, d));
   };
-
   const onFinishChange = (v: string) => {
     if (!v) return;
     if (!wd) {
@@ -815,6 +844,11 @@ export function ActivityEditorModal({
     let finalFinish = finish;
     if (milestone) {
       finalFinish = finalStart;
+    } else if (bothFixed) {
+      // both dates pinned: save exactly what was entered
+    } else if (fixedFinish) {
+      // finish pinned: duration drives the start
+      finalStart = startFromFinish(finalFinish, duration);
     } else if (!wd) {
       finalFinish = finishFromStart(
         finalStart,
@@ -832,8 +866,14 @@ export function ActivityEditorModal({
     // Completed tasks: planned dates can't be in the future either.
     if (done && finalFinish > todayStr) finalFinish = todayStr;
 
-    // In progress (1-99%): planned finish can't be in the past -> extend to today.
-    if (!done && completion > 0 && !milestone && finalFinish < todayStr) {
+      // In progress (1-99%): planned finish can't be in the past -> extend to today.
+    if (
+      !done &&
+      completion > 0 &&
+      !milestone &&
+      !fixedFinish &&
+      finalFinish < todayStr
+    ) {
       finalFinish = wd ? nextWorkday(todayStr, calendar) : todayStr;
     }
 
@@ -852,10 +892,12 @@ export function ActivityEditorModal({
       isMilestone: milestone,
       remarks: remarks.trim() || undefined,
       parentId,
-      assigneeIds,
+            assigneeIds,
       calendarMode,
+      fixedStart,
+      // a milestone has one date, so one checkbox pins both
+      fixedFinish: milestone ? fixedStart : fixedFinish,
     });
-
     // Links: apply only if something actually changed.
     if (onApplyLinks) {
       const orig = sequences.filter(isMine);
@@ -982,16 +1024,18 @@ export function ActivityEditorModal({
                 value={milestone ? 1 : duration}
                 min={1}
                 max={9999}
-                disabled={milestone || isGroup}
+                disabled={milestone || isGroup || bothFixed}
                 onChange={(n) => {
                   if (n >= 1) onDurationCommit(n);
                 }}
                 onCommit={onDurationCommit}
                 className={`${inputCls} w-full tabular-nums disabled:bg-gray-100`}
                 title={
-                  wd
-                    ? "Editing duration shifts the finish by working days"
-                    : "Editing duration shifts the finish by calendar days"
+                  bothFixed
+                    ? "Both dates are fixed; duration is derived from them"
+                    : wd
+                      ? "Editing duration shifts the finish by working days"
+                      : "Editing duration shifts the finish by calendar days"
                 }
               />
             </div>
@@ -1023,6 +1067,48 @@ export function ActivityEditorModal({
               Group dates, progress, baseline and actuals are derived from the
               children. Use Auto-schedule to refresh them.
             </p>
+          )}
+                    {!isGroup && (
+            <div className="-mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-700">
+              {milestone ? (
+                <label className="flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={fixedStart}
+                    onChange={(e) => setFixedStart(e.target.checked)}
+                  />
+                  🔒 Fix date
+                </label>
+              ) : (
+                <>
+                  <label className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={fixedStart}
+                      onChange={(e) => setFixedStart(e.target.checked)}
+                    />
+                    🔒 Fix start date
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={fixedFinish}
+                      onChange={(e) => setFixedFinish(e.target.checked)}
+                    />
+                    🔒 Fix finish date
+                  </label>
+                </>
+              )}
+              <span className="text-[10px] text-gray-500">
+                {bothFixed
+                  ? "Both dates are fixed: duration is calculated from them."
+                  : fixedFinish
+                    ? "Finish is fixed: changing duration moves the start."
+                    : fixedStart || (milestone && fixedStart)
+                      ? "Start is fixed: changing duration moves the finish."
+                      : "Auto-schedule never moves fixed dates."}
+              </span>
+            </div>
           )}
           {!isGroup && float !== undefined && (
             <div className="-mt-1 flex items-center gap-2 text-xs">

@@ -264,6 +264,14 @@ export default function IfcViewer({ file }: { file: File }) {
             </button>
             <button
               className="ifc-zbtn"
+              aria-label="Fit all"
+              title="Fit all (1)"
+              onClick={() => apiRef.current?.fitAll()}
+            >
+              ⤢
+            </button>
+            <button
+              className="ifc-zbtn"
               aria-label="Zoom in"
               onPointerDown={() => holdZoom(1)}
               onPointerUp={stopZoom}

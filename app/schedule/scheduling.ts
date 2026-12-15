@@ -264,7 +264,11 @@ export function reopenDownstream(
 // ---------- dependencies ----------
 /** Started or finished tasks are never moved by auto-schedule. */
 const isLocked = (t: Task): boolean =>
-  !!t.actualStart || !!t.actualFinish || t.completion > 0;
+  !!t.actualStart ||
+  !!t.actualFinish ||
+  t.completion > 0 ||
+  !!t.fixedStart ||
+  !!t.fixedFinish;
 
 export const isFinished = (t: Task): boolean =>
   t.completion >= 100 || !!t.actualFinish;
@@ -331,6 +335,44 @@ export function earliestCompletionDate(
   if (best === null) return null;
   const iso = toISO(best);
   return cal ? nextWorkday(iso, cal) : iso;
+}
+
+/** Fixed tasks whose predecessor links demand a later date than the fixed one. */
+export function fixedConflicts(
+  tasks: Task[],
+  seqs: Sequence[],
+): { id: string; name: string; message: string }[] {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const parents = new Set(
+    tasks.map((t) => t.parentId).filter((x): x is string => !!x),
+  );
+  const out: { id: string; name: string; message: string }[] = [];
+  for (const s of seqs) {
+    const p = byId.get(s.relatingTask);
+    const q = byId.get(s.relatedTask);
+    if (!p || !q || parents.has(p.id) || parents.has(q.id)) continue;
+    if (!(q.fixedStart || q.fixedFinish) || isFinished(q)) continue;
+    const ps = toDay(effStart(p));
+    const pf = toDay(effFinish(p));
+    const qs = toDay(q.scheduleStart);
+    const qf = toDay(q.scheduleFinish);
+    const bad =
+      s.sequenceType === "FINISH_START"
+        ? qs < pf + 1 + s.lagDays
+        : s.sequenceType === "START_START"
+          ? qs < ps + s.lagDays
+          : s.sequenceType === "FINISH_FINISH"
+            ? qf < pf + s.lagDays
+            : qf < ps + s.lagDays;
+    if (bad) {
+      out.push({
+        id: q.id,
+        name: q.name,
+        message: `"${p.name}" (${s.sequenceType.replace("_", "→")}, lag ${s.lagDays}) needs a later date than the fixed date of "${q.name}".`,
+      });
+    }
+  }
+  return out;
 }
 
 /**
@@ -589,6 +631,36 @@ export function autoScheduleWorkdays(
       ? Math.max(1, durationDays(q))
       : Math.max(1, countWorkdays(q.scheduleStart, q.scheduleFinish, cal));
 
+    // ── FIXED dates: never pulled by links ──────────────────────────────
+    if (q.fixedStart || q.fixedFinish) {
+      if (inProgress) continue; // actual dates win; finalizeCompleted handled it
+      if (q.fixedStart && q.fixedFinish) continue;
+
+      let start = q.scheduleStart;
+      let finish = q.scheduleFinish;
+
+      if (q.fixedStart) {
+        // start pinned, duration drives finish
+        finish = cont
+          ? toISO(toDay(start) + wdur - 1)
+          : addWorkdays(nextWorkday(start, cal), wdur - 1, cal);
+      } else {
+        // finish pinned (deadline), duration drives start
+        if (cont) {
+          start = toISO(toDay(finish) - (wdur - 1));
+        } else {
+          let d = prevWorkday(finish, cal);
+          for (let i = 0; i < wdur - 1; i++)
+            d = prevWorkday(toISO(toDay(d) - 1), cal);
+          start = d;
+        }
+      }
+      if (start !== q.scheduleStart || finish !== q.scheduleFinish) {
+        map.set(id, { ...q, scheduleStart: start, scheduleFinish: finish });
+      }
+      continue;
+    }
+
     let target: number | null = null;
     for (const s of seqs) {
       if (s.relatedTask !== id) continue;
@@ -727,16 +799,15 @@ export function sanitizeLinks(
  */
 export function setDuration(task: Task, newDays: number): Task {
   const days = Math.max(1, Math.round(newDays));
+  if (task.fixedStart && task.fixedFinish) return task; // derived from dates
+  if (task.fixedFinish && !task.fixedStart) {
+    return {
+      ...task,
+      scheduleStart: toISO(toDay(task.scheduleFinish) - (days - 1)),
+    };
+  }
   const startDay = toDay(task.scheduleStart);
-  const finishDay = startDay + days - 1;
-  return { ...task, scheduleFinish: toISO(finishDay) };
-}
-
-// ---------- duration (working-day) ----------
-export function durationWorkdays(task: Task, cal?: WorkingCalendar): number {
-  const c = calendarFor(task, cal);
-  if (!c) return durationDays(task);
-  return Math.max(1, countWorkdays(task.scheduleStart, task.scheduleFinish, c));
+  return { ...task, scheduleFinish: toISO(startDay + days - 1) };
 }
 
 export function setDurationWithCalendar(
@@ -745,14 +816,38 @@ export function setDurationWithCalendar(
   cal?: WorkingCalendar,
 ): Task {
   const days = Math.max(1, Math.round(newDays));
+  if (task.fixedStart && task.fixedFinish) return task;
   const c = calendarFor(task, cal);
+
+  if (task.fixedFinish && !task.fixedStart) {
+    if (!c) {
+      return {
+        ...task,
+        scheduleStart: toISO(toDay(task.scheduleFinish) - (days - 1)),
+      };
+    }
+    const finish = prevWorkday(task.scheduleFinish, c);
+    let d = finish;
+    for (let i = 0; i < days - 1; i++) d = prevWorkday(toISO(toDay(d) - 1), c);
+    return { ...task, scheduleStart: d, scheduleFinish: finish };
+  }
+
   if (!c) {
     const startDay = toDay(task.scheduleStart);
     return { ...task, scheduleFinish: toISO(startDay + days - 1) };
   }
-  const start = nextWorkday(task.scheduleStart, c);
-  const finish = addWorkdays(start, days - 1, c);
+  const start = task.fixedStart
+    ? task.scheduleStart
+    : nextWorkday(task.scheduleStart, c);
+  const finish = addWorkdays(nextWorkday(start, c), days - 1, c);
   return { ...task, scheduleStart: start, scheduleFinish: finish };
+}
+
+// ---------- duration (working-day) ----------
+export function durationWorkdays(task: Task, cal?: WorkingCalendar): number {
+  const c = calendarFor(task, cal);
+  if (!c) return durationDays(task);
+  return Math.max(1, countWorkdays(task.scheduleStart, task.scheduleFinish, c));
 }
 
 /** True if the task's span touches any holiday. Useful for warnings. */

@@ -41,6 +41,8 @@ export interface Task {
   baselineFinish?: string | null; // YYYY-MM-DD, frozen plan
   actualStart?: string | null; // YYYY-MM-DD, IfcTaskTime.ActualStart
   actualFinish?: string | null; // YYYY-MM-DD, IfcTaskTime.ActualFinish
+  fixedStart?: boolean;   // planned start is pinned; Auto-schedule never moves it
+  fixedFinish?: boolean;  // planned finish is pinned (with fixedStart: both pinned)
   completion: number; // 0-100
   isMilestone: boolean;
   linkedElements?: string[]; // IFC GlobalIds (future)

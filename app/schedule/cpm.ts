@@ -71,6 +71,8 @@ interface CoreNode {
   startDay?: number;
   finishDay?: number;
   calDur?: number;
+  pinned?: boolean; // fixed start/finish: ignore incoming links, keep own dates
+  deadline?: boolean; // fixed finish: late finish can't exceed own finish
 }
 
 interface CoreResult {
@@ -155,7 +157,7 @@ function runCore(
     const n = byId.get(id)!;
     let e = n.es0; // user-set start is a floor
     // Finished tasks ignore their incoming links entirely.
-    const incoming = n.fixed ? [] : (pred.get(id) ?? []);
+    const incoming = n.fixed || n.pinned ? [] : (pred.get(id) ?? []);
     for (const s of incoming) {
       const p = byId.get(s.relatingTask)!;
       const pES = es.get(p.id) ?? p.es0;
@@ -289,6 +291,7 @@ function runCore(
       }
       if (cand < f) f = cand;
     }
+    if (n.deadline) f = Math.min(f, ef.get(id)!); // fixed finish = deadline
     lf.set(id, f);
     ls.set(id, f - n.dur);
   }
@@ -334,6 +337,8 @@ export function computeCpm(tasks: Task[], seqs: Sequence[]): CpmResult {
         id: t.id,
         es0: toDay(t.scheduleStart),
         dur: durationDays(t) - 1,
+        pinned: !!(t.fixedStart || t.fixedFinish),
+        deadline: !!t.fixedFinish,
       };
     }),
     seqs,
@@ -397,6 +402,8 @@ export function computeCpmWorkdays(
       wd,
       fixed: done,
       calDur: cont ? toDay(finish) - toDay(start) : undefined,
+      pinned: !done && !!(t.fixedStart || t.fixedFinish),
+      deadline: !done && !!t.fixedFinish,
     };
   });
 
@@ -430,6 +437,8 @@ export function computeCpmWorkdays(
         startDay: s.startDay,
         finishDay: s.finishDay,
         calDur: s.calDur,
+        pinned: s.pinned,
+        deadline: s.deadline,
       }),
     ),
     seqs,

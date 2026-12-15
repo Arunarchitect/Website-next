@@ -21,6 +21,7 @@ import {
   durationDays,
   durationWorkdays,
   finishVariance,
+  fixedConflicts,
   flatten,
   isoWeek,
   moveTaskWithinSiblings,
@@ -1529,6 +1530,7 @@ export default function ScheduleView() {
     }))
     .sort((a, b) => b.daysLate - a.daysLate)
     .slice(0, 5);
+  const fixedProblems = fixedConflicts(tasks, sequences);
 
   const editingTask = editingId
     ? (rolled.find((t) => t.id === editingId) ?? null)
@@ -2214,6 +2216,35 @@ export default function ScheduleView() {
       )}
 
       {/* ================= NOW / NEXT STRIP ================= */}
+            {fixedProblems.length > 0 && (
+        <div
+          className="mb-3 rounded border border-orange-300 bg-orange-50 p-3 text-xs text-orange-900"
+          data-print-hide
+        >
+          <div className="mb-1 text-sm font-semibold">
+            🔒 Fixed dates conflict with links
+          </div>
+          <p className="mb-2">
+            These tasks keep their fixed dates, but their predecessors need a
+            later date. Nothing was moved. Change the fixed date, the link or
+            the predecessor.
+          </p>
+          <ul className="space-y-1">
+            {fixedProblems.map((r, i) => (
+              <li key={`${r.id}-${i}`} className="rounded bg-white/70 px-2 py-1">
+                <button
+                  onClick={() => handleSelectFromSearch(r.id)}
+                  className="font-semibold underline hover:text-orange-700"
+                  title="Jump to this task"
+                >
+                  {r.name}
+                </button>
+                : {r.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <section className="mb-4 grid gap-3 md:grid-cols-2">
         <div
           className={`rounded border-l-4 p-3 ${
@@ -2626,6 +2657,21 @@ export default function ScheduleView() {
                       >
                         {task.name}
                       </span>
+                      {!hasChildren &&
+                        (task.fixedStart || task.fixedFinish) && (
+                          <span
+                            className="shrink-0 text-[10px]"
+                            title={`Fixed: ${
+                              task.fixedStart && task.fixedFinish
+                                ? "start + finish"
+                                : task.fixedStart
+                                  ? "start"
+                                  : "finish"
+                            }`}
+                          >
+                            🔒
+                          </span>
+                        )}
                       {!hasChildren && (task.assigneeIds?.length ?? 0) > 0 && (
                         <span
                           className="shrink-0 rounded bg-gray-100 px-1 text-[9px] text-gray-600"
@@ -3174,6 +3220,20 @@ export default function ScheduleView() {
                       <span className={isGroup ? "font-semibold" : ""}>
                         {task.name}
                       </span>
+                      {!isGroup && (task.fixedStart || task.fixedFinish) && (
+                        <span
+                          className="text-[10px]"
+                          title={`Fixed: ${
+                            task.fixedStart && task.fixedFinish
+                              ? "start + finish"
+                              : task.fixedStart
+                                ? "start"
+                                : "finish"
+                          }`}
+                        >
+                          🔒
+                        </span>
+                      )}
                       {task.isMilestone && (
                         <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">
                           MILESTONE
@@ -3233,7 +3293,10 @@ export default function ScheduleView() {
                           min={1}
                           step={1}
                           value={dur}
-                          disabled={readOnly}
+                          disabled={
+                            readOnly ||
+                            (!!task.fixedStart && !!task.fixedFinish)
+                          }
                           onChange={(e) => {
                             const v = Number(e.target.value);
                             if (!Number.isFinite(v)) return;

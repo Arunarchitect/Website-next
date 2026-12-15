@@ -53,6 +53,10 @@ export const LINK_RULES = [
   "To edit an existing link keep its 'id'. A new link needs a new unique id (e.g. 's-new-1'). To delete a link, remove it from 'sequences'. If you delete a task, its links disappear automatically.",
   "Keep dates consistent with links: for FINISH_START the successor's scheduleStart must be after the predecessor's scheduleFinish plus lagDays. Do NOT change dates, completion or actual dates of tasks that have actualStart/actualFinish or completion above 0.",
 ];
+export const FIXED_RULES = [
+  "FIXED DATES: a task may have fixedStart and/or fixedFinish set to true. Never change scheduleStart of a task with fixedStart true, and never change scheduleFinish of a task with fixedFinish true. Never change the fixedStart/fixedFinish flags of existing tasks (they are ignored on paste). New tasks may set them.",
+  "If both fixedStart and fixedFinish are true, the duration is derived from the two dates. If only fixedStart is true, duration changes move the finish. If only fixedFinish is true, duration changes move the start.",
+];
 
 const AI_INSTRUCTIONS = [
   "You are editing part of a construction schedule (Gantt). Do what 'request' asks by editing ONLY 'tasks' and 'sequences', then reply with the full JSON object only (no commentary, no markdown fences, no extra fields).",
@@ -61,7 +65,8 @@ const AI_INSTRUCTIONS = [
   "Dates are YYYY-MM-DD, scheduleFinish must not be before scheduleStart, completion is 0-100, isMilestone is true/false.",
   "parentId must be null, the id of another task in 'tasks', or one of the ids listed in 'parents'.",
   "assigneeIds is a list of person ids from 'people' (if present). Use only those ids; never invent ids. Only leaf tasks get assignees.",
-  ...LINK_RULES,
+   ...LINK_RULES,
+  ...FIXED_RULES,
   "'sequences' contains ONLY links where both ends are inside the selection. 'externalLinks' are links between a selected task and a task OUTSIDE it: they are read-only, they are kept automatically, and you must NOT copy them into 'sequences'. To ADD a new link to an outside task, put it in 'sequences' using that task's id from 'outsideTasks'.",
   "Leave 'request', 'instructions', 'parents', 'groupIds', 'outsideTasks', 'externalLinks' and 'people' unchanged or omit them.",
   "calendarMode: 'WORKING' (default) or 'CONTINUOUS'. CONTINUOUS is for passive work such as curing or drying that runs through weekends and holidays; its duration is in calendar days. Leave it exactly as given unless the user asks to change it.",
@@ -477,8 +482,15 @@ export function validatePasteJson(
       name: (t.name ?? "").trim(),
       completion: Math.max(0, Math.min(100, Math.round(t.completion ?? 0))),
       parentId: t.parentId ?? null,
-      isMilestone: !!t.isMilestone,
+           isMilestone: !!t.isMilestone,
       calendarMode: t.calendarMode === "CONTINUOUS" ? "CONTINUOUS" : "WORKING",
+      // Existing tasks keep their stored flags; a paste can't lock or unlock.
+      fixedStart: existingById.get(t.id)
+        ? !!existingById.get(t.id)!.fixedStart
+        : !!t.fixedStart,
+      fixedFinish: existingById.get(t.id)
+        ? !!existingById.get(t.id)!.fixedFinish
+        : !!t.fixedFinish,
     });
   });
   if (errors.length) return { ok: false, errors, notes };
@@ -488,6 +500,21 @@ export function validatePasteJson(
     if (existingById.has(t.id) && !scope.has(t.id)) {
       errors.push(
         `"${t.name}": id "${t.id}" belongs to a task outside the selection — use a new id.`,
+      );
+    }
+  }
+    // 4b ── fixed dates can't be changed by a paste
+  for (const t of cleaned) {
+    const old = existingById.get(t.id);
+    if (!old) continue;
+    if (old.fixedStart && t.scheduleStart !== old.scheduleStart) {
+      errors.push(
+        `"${t.name}": start date is fixed (${old.scheduleStart}); a paste cannot change it.`,
+      );
+    }
+    if (old.fixedFinish && t.scheduleFinish !== old.scheduleFinish) {
+      errors.push(
+        `"${t.name}": finish date is fixed (${old.scheduleFinish}); a paste cannot change it.`,
       );
     }
   }

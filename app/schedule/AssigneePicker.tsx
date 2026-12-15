@@ -35,7 +35,10 @@ export default function AssigneePicker({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [pos, setPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+  const [pos, setPos] = useState<{ top: number; left: number }>({
+    top: 0,
+    left: 0,
+  });
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
@@ -48,7 +51,7 @@ export default function AssigneePicker({
       value
         .map((id) => people.find((p) => p.id === id))
         .filter((p): p is SchedulePerson => !!p),
-    [value, people]
+    [value, people],
   );
 
   const filtered = useMemo(() => {
@@ -56,7 +59,8 @@ export default function AssigneePicker({
     return q
       ? people.filter(
           (p) =>
-            p.name.toLowerCase().includes(q) || p.email.toLowerCase().includes(q)
+            p.name.toLowerCase().includes(q) ||
+            p.email.toLowerCase().includes(q),
         )
       : people;
   }, [people, query]);
@@ -101,7 +105,9 @@ export default function AssigneePicker({
   }, [open]);
 
   const toggle = (id: number) =>
-    onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+    onChange(
+      value.includes(id) ? value.filter((x) => x !== id) : [...value, id],
+    );
 
   const submitNew = async () => {
     const name = newName.trim();
@@ -139,7 +145,9 @@ export default function AssigneePicker({
           <span
             key={p.id}
             className={`rounded px-1 py-0.5 text-[10px] ${
-              p.linked ? "bg-blue-100 text-blue-800" : "bg-amber-100 text-amber-800"
+              p.linked
+                ? "bg-blue-100 text-blue-800"
+                : "bg-amber-100 text-amber-800"
             }`}
             title={p.linked ? p.name : `${p.name} (consultant)`}
           >
@@ -178,7 +186,10 @@ export default function AssigneePicker({
                   checked={value.includes(p.id)}
                   onChange={() => toggle(p.id)}
                 />
-                <span className="min-w-0 flex-1 truncate" title={p.email || p.name}>
+                <span
+                  className="min-w-0 flex-1 truncate"
+                  title={p.email || p.name}
+                >
                   {p.name}
                 </span>
                 {!p.linked && (
