@@ -137,3 +137,21 @@
 .ifc-dual input[type="range"]::-moz-range-track { background: transparent; }
 .ifc-dual input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; pointer-events: auto; width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 3px solid #818cf8; cursor: pointer; }
 .ifc-dual input[type="range"]::-moz-range-thumb { pointer-events: auto; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 3px solid #818cf8; cursor: pointer; }
+
+.ifc-searchpop { width: min(360px, 92vw); display: flex; flex-direction: column; gap: 8px; }
+.ifc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ifc-chips .ifc-act { padding: 4px 8px; font-size: 12px; }
+
+.ifc-history {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+}
+.ifc-history .ifc-zbtn:disabled { opacity: 0.35; }

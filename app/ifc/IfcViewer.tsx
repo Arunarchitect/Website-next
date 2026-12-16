@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as RPointerEvent } from "react";
 import { useIfcViewer } from "./useIfcViewer";
 import {
@@ -125,10 +125,52 @@ export default function IfcViewer({ file }: { file: File }) {
   // UI-only state
   const [lever, setLever] = useState(0);
   const [drawingQuery, setDrawingQuery] = useState("");
+    const [query, setQuery] = useState("");
+  const [found, setFound] = useState<number | null>(null);
+  const runSearch = async () => {
+    if (!query.trim()) return;
+    setFound(null);
+    setFound((await apiRef.current?.search(query)) ?? 0);
+  };
+  const addTerm = (t: string) =>
+    setQuery((q) => (q.trim() ? `${q.trim()}, ${t}` : t));
 
   const ready = !v.progress && !v.error;
   const walkingish = mode === "walk" || mode === "fly";
   const hasHidden = v.hiddenInfo.hidden > 0 || v.hiddenInfo.isolated;
+    // ---- Full-screen game mode (Walk / Fly) ----
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useState(false);
+  const enterFull = () => {
+    apiRef.current?.clear();
+    v.setPanel(null);
+    setFull(true);
+    // Real browser full screen where supported (not iPhone Safari; the CSS fallback covers it)
+    wrapRef.current?.requestFullscreen?.().catch(() => {});
+  };
+  const exitFull = () => {
+    setFull(false);
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  };
+  // Esc / browser exit
+  useEffect(() => {
+    const onFs = () => {
+      if (!document.fullscreenElement) setFull(false);
+    };
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
+  // Leaving Walk/Fly leaves full screen
+  useEffect(() => {
+    if (full && !walkingish) {
+      setFull(false);
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    }
+  }, [full, walkingish]);
+  // Taps on the model must not open panels while in full screen
+  useEffect(() => {
+    if (full && panel) v.setPanel(null);
+  }, [full, panel, v.setPanel]);
 
   // Zoom lever: up = zoom in. If inverted in your browser, use -Math.sign(val).
   const onLever = (val: number) => {
@@ -147,7 +189,10 @@ export default function IfcViewer({ file }: { file: File }) {
   const holdVertical = (val: number) => apiRef.current?.setVertical(val);
 
   return (
-    <div className="ifc-canvas-wrap">
+        <div
+      ref={wrapRef}
+      className={`ifc-canvas-wrap ${full ? "ifc-full" : ""}`}
+    >
       <div ref={v.hostRef} className="ifc-canvas-host" />
 
       {ready && (
@@ -213,6 +258,14 @@ export default function IfcViewer({ file }: { file: File }) {
 
           {/* Top-right menus */}
           <div className="ifc-menus">
+                        <button
+              className={`ifc-round ifc-glass ${panel === "search" ? "on" : ""}`}
+              onClick={() => v.togglePanel("search")}
+              aria-label="Search"
+            >
+              <span className="g">⌕</span>
+              <span className="t">Search</span>
+            </button>
             <button
               className={`ifc-round ifc-glass ${panel === "views" ? "on" : ""}`}
               onClick={() => v.togglePanel("views")}
@@ -252,7 +305,36 @@ export default function IfcViewer({ file }: { file: File }) {
               </button>
             )}
           </div>
-
+          {/* Undo / redo (works with Ctrl+Z / Ctrl+Shift+Z on desktop) */}
+          <div className="ifc-history ifc-glass" aria-label="History">
+            <button
+              className="ifc-zbtn"
+              aria-label="Undo"
+              title="Undo (Ctrl+Z)"
+              disabled={v.history.undo === 0}
+              onClick={() => apiRef.current?.undo()}
+            >
+              ↶
+            </button>
+            <button
+              className="ifc-zbtn"
+              aria-label="Redo"
+              title="Redo (Ctrl+Shift+Z)"
+              disabled={v.history.redo === 0}
+              onClick={() => apiRef.current?.redo()}
+            >
+              ↷
+            </button>
+                        <button
+              className="ifc-zbtn"
+              aria-label="Show all"
+              title="Show all hidden (Alt+H)"
+              disabled={!hasHidden}
+              onClick={() => apiRef.current?.showAll()}
+            >
+              👁
+            </button>
+          </div>
           {/* Zoom column with Home */}
           <div className="ifc-zoom ifc-glass" aria-label="Zoom">
             <button
@@ -270,6 +352,16 @@ export default function IfcViewer({ file }: { file: File }) {
             >
               ⤢
             </button>
+                        {walkingish && (
+              <button
+                className="ifc-zbtn"
+                aria-label="Full screen"
+                title="Full screen"
+                onClick={enterFull}
+              >
+                ⛶
+              </button>
+            )}
             <button
               className="ifc-zbtn"
               aria-label="Zoom in"
@@ -335,7 +427,26 @@ export default function IfcViewer({ file }: { file: File }) {
               </button>
             </div>
           )}
-
+          {/* Exit full screen: small and faint so it stays out of the way */}
+          {full && (
+            <button
+              className="ifc-fullexit"
+              aria-label="Exit full screen"
+              onClick={exitFull}
+            >
+              ✕
+            </button>
+          )}
+                    {/* Exit full screen: small and faint so it stays out of the way */}
+          {full && (
+            <button
+              className="ifc-fullexit"
+              aria-label="Exit full screen"
+              onClick={exitFull}
+            >
+              ✕
+            </button>
+          )}
           {/* First-use hint */}
           {v.hint && !selection && (
             <div className="ifc-hint ifc-glass">
@@ -627,6 +738,86 @@ export default function IfcViewer({ file }: { file: File }) {
                 </div>
               );
             })()}
+                      {panel === "search" && (
+            <div className="ifc-pop ifc-glass ifc-searchpop">
+              <div className="ifc-sec-head">
+                <span>Search</span>
+                <button
+                  className="ifc-act ifc-x"
+                  aria-label="Close"
+                  onClick={() => v.setPanel(null)}
+                >
+                  ✕
+                </button>
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  runSearch();
+                }}
+              >
+                <input
+                  className="ifc-search"
+                  type="text"
+                  value={query}
+                  placeholder="IfcWall, Name=*ext*, Material=concrete"
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <div className="ifc-sec-btns">
+                  <button type="submit" className="ifc-act on">
+                    Search
+                  </button>
+                  <button
+                    type="button"
+                    className="ifc-act"
+                    onClick={() => {
+                      setQuery("");
+                      setFound(null);
+                      apiRef.current?.clear();
+                    }}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </form>
+              <div className="ifc-chips">
+                {[
+                  ["Class", "IfcWall"],
+                  ["Attribute", "Name="],
+                  ["Property", "Pset_WallCommon.IsExternal="],
+                  ["Material", "Material="],
+                  ["Location", "Location="],
+                  ["Type", "Type="],
+                  ["Parent", "Parent="],
+                  ["GlobalId", "GlobalId="],
+                  ["Status", "Status=DEMOLISH"],
+                ].map(([label, term]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    className="ifc-act"
+                    onClick={() => addTerm(term)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {found !== null && (
+                <div className="ifc-meta">
+                  {found === 0 ? "No matches." : `${found} found and selected.`}
+                </div>
+              )}
+              <div className="ifc-meta">
+                Comma = AND, + = OR group, !IfcDoor = exclude, * = wildcard,
+                /regex/, and = != &gt; &lt; &gt;= &lt;=. A plain word searches
+                by name. After a search, use Focus, Isolate or Hide in the bar
+                at the bottom.
+              </div>
+            </div>
+          )}
 
           {panel === "help" && (
             <div className="ifc-pop ifc-glass ifc-helpcard">
@@ -654,9 +845,11 @@ export default function IfcViewer({ file }: { file: File }) {
                 <b>Section</b>: cut the model with one slicing plane, or crop it
                 with a resizable box.
               </p>
-              <p className="ifc-keys">
-                Desktop: right-drag pans · wheel zooms · F focus · H hide · I
-                isolate · 0 home · Esc deselect · W A S D move in Walk and Fly.
+                            <p className="ifc-keys">
+                Desktop: right-drag pans · wheel zooms · F focus · H hide ·
+                Shift+H hide others · I isolate · Alt+H show all · Ctrl+Z undo ·
+                Ctrl+Shift+Z redo · 0 home · Esc deselect · W A S D move in
+                Walk and Fly.
               </p>
             </div>
           )}

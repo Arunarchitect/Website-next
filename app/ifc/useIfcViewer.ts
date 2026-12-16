@@ -10,6 +10,7 @@ import { createMotion } from "./motion";
 import { createArWalk } from "./arwalk";
 import { createCapture } from "./capture";
 import { createDrawingView } from "./drawing";
+import { readModel, select } from "./drawing";
 import {
   add,
   asBox,
@@ -97,6 +98,7 @@ export function useIfcViewer(file: File) {
   const [hiddenInfo, setHiddenInfo] = useState({ hidden: 0, isolated: false });
   const [drawingList, setDrawingList] = useState<DrawingDef[]>([]);
   const [section, setSectionState] = useState<SectionState>(SECTION_DEFAULT);
+  const [history, setHistory] = useState({ undo: 0, redo: 0 });
 
   // Section state lives in a ref too, so the render loop reads it without re-running the effect.
   const updateSection = useCallback((patch: Partial<SectionState>) => {
@@ -214,6 +216,8 @@ export function useIfcViewer(file: File) {
       let isolatedIds: Set<number> | null = null;
       let currentId: number | null = null;
       let currentBox: Box | null = null;
+      let selPivot: V3 | null = null; // centre of the selected object
+      let dragPivot: V3 | null = null; // pivot fixed for one drag
       let zoomRate = 0;
 
       // ---- Layers (voids and type definitions hidden by default) ----
@@ -258,6 +262,67 @@ export function useIfcViewer(file: File) {
         types: layerIds.types.size,
         demolished: layerIds.demolished.size,
       });
+      // ---- Undo / redo for hide, isolate, show all ----
+      type Snap = { hidden: number[]; iso: number[] | null };
+      const undoStack: Snap[] = [];
+      const redoStack: Snap[] = [];
+      const snapNow = (): Snap => ({
+        hidden: [...userHidden],
+        iso: isolatedIds ? [...isolatedIds] : null,
+      });
+      const reportHistory = () =>
+        setHistory({ undo: undoStack.length, redo: redoStack.length });
+      const pushUndo = () => {
+        undoStack.push(snapNow());
+        if (undoStack.length > 100) undoStack.shift();
+        redoStack.length = 0;
+        reportHistory();
+      };
+      const restore = (s: Snap) => {
+        userHidden.clear();
+        s.hidden.forEach((id) => userHidden.add(id));
+        isolatedIds = s.iso ? new Set(s.iso) : null;
+        rebuildHidden();
+      };
+      const undo = () => {
+        const s = undoStack.pop();
+        if (!s) return say("Nothing to undo");
+        redoStack.push(snapNow());
+        restore(s);
+        reportHistory();
+      };
+      const redo = () => {
+        const s = redoStack.pop();
+        if (!s) return say("Nothing to redo");
+        undoStack.push(snapNow());
+        restore(s);
+        reportHistory();
+      };
+
+      // ---- Search (Bonsai-style query) ----
+      let searchModel: ReturnType<typeof readModel> | null = null;
+      const unionBox = (ids: number[]): Box | null => {
+        let b: Box | null = null;
+        for (const id of ids) {
+          const x = asBox(scene.getEntityBoundingBox(id));
+          if (!x) continue;
+          b = b
+            ? {
+                min: {
+                  x: Math.min(b.min.x, x.min.x),
+                  y: Math.min(b.min.y, x.min.y),
+                  z: Math.min(b.min.z, x.min.z),
+                },
+                max: {
+                  x: Math.max(b.max.x, x.max.x),
+                  y: Math.max(b.max.y, x.max.y),
+                  z: Math.max(b.max.z, x.max.z),
+                },
+              }
+            : { min: { ...x.min }, max: { ...x.max } };
+        }
+        return b;
+      };
       if (layerIds.openings.size > 0) {
         say(
           `${layerIds.openings.size} openings (voids) hidden. Layers menu to show them.`,
@@ -607,6 +672,8 @@ export function useIfcViewer(file: File) {
         shift,
         say,
         signal,
+
+        () => b0,
       );
 
       let last = performance.now();
@@ -722,7 +789,10 @@ export function useIfcViewer(file: File) {
         fitAll: () =>
           safe("Fit all", () => {
             anim = null;
-            if (sheet.active) return sheet.fit(); // inside a drawing: fit the sheet
+            if (sheet.active) {
+              selPivot = null;
+              return sheet.fit(); // inside a drawing: fit the sheet
+            }
             const box = modelBox();
             if (!box) return say("Model bounds unavailable");
             camera.setOrbitCenter(null);
@@ -765,20 +835,65 @@ export function useIfcViewer(file: File) {
             frameBox(box, currentDir(), 2.2);
           }),
         hide: () => {
-          if (currentId === null) return say("Tap an object first");
-          userHidden.add(currentId);
+          if (selectedIds.size === 0) return say("Tap an object first");
+          pushUndo();
+          selectedIds.forEach((id) => userHidden.add(id));
           rebuildHidden();
           clearSelection();
         },
         isolate: () => {
-          if (currentId === null) return say("Tap an object first");
-          isolatedIds = new Set([currentId]);
+          if (selectedIds.size === 0) return say("Tap an object first");
+          pushUndo();
+          isolatedIds = new Set(selectedIds);
           rebuildHidden();
         },
         showAll: () => {
+          pushUndo();
           userHidden.clear();
           isolatedIds = null;
           rebuildHidden();
+        },
+        undo,
+        redo,
+        search: async (raw: string) => {
+          const text = raw.trim();
+          if (!text) return 0;
+          try {
+            searchModel ??= readModel(await getText());
+            if (signal.aborted) return 0;
+            // Plain words become a name search: "stair" -> Name=*stair*
+            const q =
+              /[=<>]/.test(text) || /^!?Ifc\w+/i.test(text)
+                ? text
+                : `Name=*${text}*`;
+            const ids = [...select(searchModel, q)].filter((id) =>
+              scene.getEntityBoundingBox(id),
+            );
+            selectedIds.clear();
+            ids.forEach((id) => selectedIds.add(id));
+            if (ids.length === 0) {
+              clearSelection();
+              return 0;
+            }
+            currentId = ids[0];
+            currentBox = unionBox(ids);
+            selPivot = currentBox ? centerOf(currentBox) : null;
+            setSelection({
+              id: ids[0],
+              name: `${ids.length} found`,
+              globalId: "",
+              ifcType: "",
+              psets: [],
+            });
+            if (currentBox && !sheet.active) {
+              camera.setOrbitCenter(selPivot);
+              frameBox(currentBox, currentDir(), 2.2);
+            }
+            return ids.length;
+          } catch (e) {
+            say(`Search failed: ${String(e)}`);
+            return 0;
+          }
         },
         clear: clearSelection,
         setLayer: (k, show) => {
@@ -851,8 +966,29 @@ export function useIfcViewer(file: File) {
       window.addEventListener(
         "keydown",
         (e) => {
-          if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+          if (typing(e.target)) return;
           const k = e.key.toLowerCase();
+
+          // Undo / redo
+          if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+            if (e.code === "KeyZ") {
+              e.preventDefault();
+              if (e.shiftKey) apiRef.current?.redo();
+              else apiRef.current?.undo();
+            } else if (e.code === "KeyY") {
+              e.preventDefault();
+              apiRef.current?.redo();
+            }
+            return;
+          }
+          // Alt+H = show all
+          if (e.altKey && e.code === "KeyH") {
+            e.preventDefault();
+            apiRef.current?.showAll();
+            return;
+          }
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+
           const m = modeRef.current;
           if (
             (m === "walk" || m === "fly") &&
@@ -866,6 +1002,8 @@ export function useIfcViewer(file: File) {
           else if (k === "0" || k === "home") apiRef.current?.home();
           else if (k === "1") apiRef.current?.fitAll();
           else if (k === "f") apiRef.current?.focus();
+          else if (k === "h" && e.shiftKey)
+            apiRef.current?.isolate(); // hide everything else
           else if (k === "h") apiRef.current?.hide();
           else if (k === "i") apiRef.current?.isolate();
         },
@@ -877,6 +1015,42 @@ export function useIfcViewer(file: File) {
         { signal },
       );
       window.addEventListener("blur", () => keys.clear(), { signal });
+
+      // ---- Own orbit (used inside drawings): pivots on the selection, else on the model ----
+      const ORBIT_RAD = 0.005; // radians per pixel
+      const ownOrbit = (dx: number, dy: number) => {
+        const s = snap();
+        if (!s.p || !s.t) return;
+        if (!dragPivot) {
+          dragPivot =
+            selPivot ??
+            (b0
+              ? {
+                  x: clamp(s.t.x, b0.min.x, b0.max.x),
+                  y: clamp(s.t.y, b0.min.y, b0.max.y),
+                  z: clamp(s.t.z, b0.min.z, b0.max.z),
+                }
+              : s.t);
+        }
+        const pv = dragPivot;
+        const off = sub(s.p, pv);
+        const r = Math.max(len(off), 0.05);
+        const yaw = Math.atan2(off.x, off.z) - dx * ORBIT_RAD; // drag right = rotate right
+        const pitch = clamp(
+          Math.asin(clamp(off.y / r, -1, 1)) + dy * ORBIT_RAD,
+          -1.5,
+          1.5,
+        );
+        camera.setUp(0, 1, 0);
+        applyPose(
+          add(pv, {
+            x: r * Math.sin(yaw) * Math.cos(pitch),
+            y: r * Math.sin(pitch),
+            z: r * Math.cos(yaw) * Math.cos(pitch),
+          }),
+          pv,
+        );
+      };
 
       // ---- Pointer handling ----
       // 1 pointer: orbit / pan / look depending on mode. 2 pointers: pinch zoom + pan.
@@ -902,7 +1076,9 @@ export function useIfcViewer(file: File) {
           anim = null;
           setHint(false);
           // keep the info sheet and the section controls open while the model is touched
-          setPanel((p) => (p === "info" || p === "section" ? p : null));
+          setPanel((p) =>
+            p === "info" || p === "section" || p === "search" ? p : null,
+          );
           canvas.setPointerCapture(e.pointerId);
           pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
           if (pointers.size === 1) {
@@ -937,7 +1113,9 @@ export function useIfcViewer(file: File) {
             moved += Math.abs(dx) + Math.abs(dy);
             if (wantPan) panBy(dx, dy);
             else if (modeRef.current === "orbit")
-              camera.orbit(dx * ORBIT_GAIN, dy * ORBIT_GAIN);
+              sheet.active
+                ? ownOrbit(dx, dy)
+                : camera.orbit(dx * ORBIT_GAIN, dy * ORBIT_GAIN);
             else if (ar.active) ar.turn(dx);
             else if (motion.active) motion.turn(dx);
             else look(dx, dy);
@@ -1088,6 +1266,7 @@ export function useIfcViewer(file: File) {
     hiddenInfo,
     drawingList,
     section,
+    history,
     updateSection,
   };
 }

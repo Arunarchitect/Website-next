@@ -5,7 +5,7 @@ export type V3 = { x: number; y: number; z: number };
 export type Box = { min: V3; max: V3 };
 export type Mode = "orbit" | "pan" | "walk" | "fly";
 export type LayerKey = "openings" | "spaces" | "types" | "demolished";
-export type Panel = null | "views" | "layers" | "help" | "info" | "drawings" | "section";
+export type Panel = null | "views" | "layers" | "help" | "info" | "drawings" | "section" | "search";
 
 export const VIEWS = [
   { id: "iso", label: "Isometric" },
@@ -79,6 +79,9 @@ export type Api = {
   setVertical(v: number): void; // 1 up, -1 down, 0 stop
   modeChanged(m: Mode): void;
   fitAll: () => void;
+  undo(): void;
+  redo(): void;
+  search(query: string): Promise<number>; // returns how many objects matched
 };
 
 // ---------- Constants ----------

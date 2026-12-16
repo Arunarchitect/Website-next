@@ -70,7 +70,7 @@ export const list = (s: string) => split(s.slice(1, -1));
 export const ref = (s?: string) =>
   s?.startsWith("#") ? Number(s.slice(1)) : -1;
 
-function readModel(text: string) {
+export function readModel(text: string) {
   const ents = new Map<number, Ent>();
   const re = /#(\d+)\s*=\s*([A-Z0-9_]+)\s*\(([\s\S]*?)\)\s*;\s*(?=#|ENDSEC)/g;
   for (let m; (m = re.exec(text)); )
@@ -187,25 +187,81 @@ function readView(m: Model, id: number, shift: N3): View | null {
 
 // ---- Bonsai selector: class, GlobalId, location, type, material, attributes, Pset.Prop, Status ----
 type Index = {
-  parent: Map<number, number>;           // element -> container / aggregate parent
-  elements: Set<number>;                 // things that can be selected without a class
+  parent: Map<number, number>; // element -> container / aggregate parent
+  elements: Set<number>; // things that can be selected without a class
   typeOf: Map<number, number>;
   psets: Map<number, number[]>;
   materials: Map<number, number[]>;
 };
 const indexCache = new WeakMap<Model, Index>();
 
-const SPATIAL = new Set(["IFCPROJECT", "IFCSITE", "IFCBUILDING", "IFCBUILDINGSTOREY", "IFCSPACE"]);
+const SPATIAL = new Set([
+  "IFCPROJECT",
+  "IFCSITE",
+  "IFCBUILDING",
+  "IFCBUILDINGSTOREY",
+  "IFCSPACE",
+]);
 // Abstract/parent classes -> concrete ones. Extend as needed.
 const FAMILY: Record<string, string[]> = {
-  IFCFLOWSEGMENT: ["IFCPIPESEGMENT", "IFCDUCTSEGMENT", "IFCCABLESEGMENT", "IFCCABLECARRIERSEGMENT"],
-  IFCFLOWFITTING: ["IFCPIPEFITTING", "IFCDUCTFITTING", "IFCCABLEFITTING", "IFCCABLECARRIERFITTING", "IFCJUNCTIONBOX"],
-  IFCFLOWTERMINAL: ["IFCSANITARYTERMINAL", "IFCWASTETERMINAL", "IFCAIRTERMINAL", "IFCLIGHTFIXTURE", "IFCOUTLET", "IFCSTACKTERMINAL", "IFCFIRESUPPRESSIONTERMINAL", "IFCELECTRICAPPLIANCE"],
-  IFCDISTRIBUTIONFLOWELEMENT: ["IFCFLOWSEGMENT", "IFCFLOWFITTING", "IFCFLOWTERMINAL", "IFCFLOWCONTROLLER", "IFCFLOWMOVINGDEVICE", "IFCFLOWSTORAGEDEVICE", "IFCFLOWTREATMENTDEVICE", "IFCENERGYCONVERSIONDEVICE"],
-  IFCBUILDINGELEMENT: ["IFCWALL", "IFCSLAB", "IFCBEAM", "IFCCOLUMN", "IFCDOOR", "IFCWINDOW", "IFCROOF", "IFCSTAIR", "IFCSTAIRFLIGHT", "IFCRAILING", "IFCRAMP", "IFCCOVERING", "IFCPLATE", "IFCMEMBER", "IFCFOOTING", "IFCPILE", "IFCCURTAINWALL", "IFCBUILDINGELEMENTPROXY"],
+  IFCFLOWSEGMENT: [
+    "IFCPIPESEGMENT",
+    "IFCDUCTSEGMENT",
+    "IFCCABLESEGMENT",
+    "IFCCABLECARRIERSEGMENT",
+  ],
+  IFCFLOWFITTING: [
+    "IFCPIPEFITTING",
+    "IFCDUCTFITTING",
+    "IFCCABLEFITTING",
+    "IFCCABLECARRIERFITTING",
+    "IFCJUNCTIONBOX",
+  ],
+  IFCFLOWTERMINAL: [
+    "IFCSANITARYTERMINAL",
+    "IFCWASTETERMINAL",
+    "IFCAIRTERMINAL",
+    "IFCLIGHTFIXTURE",
+    "IFCOUTLET",
+    "IFCSTACKTERMINAL",
+    "IFCFIRESUPPRESSIONTERMINAL",
+    "IFCELECTRICAPPLIANCE",
+  ],
+  IFCDISTRIBUTIONFLOWELEMENT: [
+    "IFCFLOWSEGMENT",
+    "IFCFLOWFITTING",
+    "IFCFLOWTERMINAL",
+    "IFCFLOWCONTROLLER",
+    "IFCFLOWMOVINGDEVICE",
+    "IFCFLOWSTORAGEDEVICE",
+    "IFCFLOWTREATMENTDEVICE",
+    "IFCENERGYCONVERSIONDEVICE",
+  ],
+  IFCBUILDINGELEMENT: [
+    "IFCWALL",
+    "IFCSLAB",
+    "IFCBEAM",
+    "IFCCOLUMN",
+    "IFCDOOR",
+    "IFCWINDOW",
+    "IFCROOF",
+    "IFCSTAIR",
+    "IFCSTAIRFLIGHT",
+    "IFCRAILING",
+    "IFCRAMP",
+    "IFCCOVERING",
+    "IFCPLATE",
+    "IFCMEMBER",
+    "IFCFOOTING",
+    "IFCPILE",
+    "IFCCURTAINWALL",
+    "IFCBUILDINGELEMENTPROXY",
+  ],
 };
 const expandClass = (c: string): string[] => [
-  c, `${c}STANDARDCASE`, `${c}ELEMENTEDCASE`,
+  c,
+  `${c}STANDARDCASE`,
+  `${c}ELEMENTEDCASE`,
   ...(FAMILY[c] ?? []).flatMap(expandClass),
 ];
 
@@ -229,14 +285,22 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Quote- and bracket-aware split.
 function splitSel(s: string, sep: string) {
   const out: string[] = [];
-  let q = "", depth = 0, start = 0;
+  let q = "",
+    depth = 0,
+    start = 0;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
-    if (q) { if (c === q) q = ""; continue; }
+    if (q) {
+      if (c === q) q = "";
+      continue;
+    }
     if (c === '"' || c === "'") q = c;
     else if (c === "(" || c === "[") depth++;
     else if (c === ")" || c === "]") depth--;
-    else if (c === sep && depth === 0) { out.push(s.slice(start, i).trim()); start = i + 1; }
+    else if (c === sep && depth === 0) {
+      out.push(s.slice(start, i).trim());
+      start = i + 1;
+    }
   }
   out.push(s.slice(start).trim());
   return out;
@@ -245,18 +309,28 @@ function splitSel(s: string, sep: string) {
 function indexOf(m: Model): Index {
   const hit = indexCache.get(m);
   if (hit) return hit;
-  const ix: Index = { parent: new Map(), elements: new Set(), typeOf: new Map(), psets: new Map(), materials: new Map() };
+  const ix: Index = {
+    parent: new Map(),
+    elements: new Set(),
+    typeOf: new Map(),
+    psets: new Map(),
+    materials: new Map(),
+  };
   const push = (map: Map<number, number[]>, k: number, v: number) => {
     const a = map.get(k);
     a ? a.push(v) : map.set(k, [v]);
   };
-  const refs = (s?: string) => (s?.startsWith("(") ? list(s).map(ref) : [ref(s)]);
+  const refs = (s?: string) =>
+    s?.startsWith("(") ? list(s).map(ref) : [ref(s)];
   m.ents.forEach((e, id) => {
     switch (e.type) {
       case "IFCRELCONTAINEDINSPATIALSTRUCTURE": {
         const a = split(e.args);
         const parent = ref(a[5]);
-        refs(a[4]).forEach((c) => { ix.parent.set(c, parent); ix.elements.add(c); });
+        refs(a[4]).forEach((c) => {
+          ix.parent.set(c, parent);
+          ix.elements.add(c);
+        });
         break;
       }
       case "IFCRELAGGREGATES": {
@@ -270,12 +344,17 @@ function indexOf(m: Model): Index {
       }
       case "IFCRELDEFINESBYTYPE": {
         const a = split(e.args);
-        refs(a[4]).forEach((o) => { ix.typeOf.set(o, ref(a[5])); ix.elements.add(o); });
+        refs(a[4]).forEach((o) => {
+          ix.typeOf.set(o, ref(a[5]));
+          ix.elements.add(o);
+        });
         break;
       }
       case "IFCRELDEFINESBYPROPERTIES": {
         const a = split(e.args);
-        refs(a[5]).forEach((p) => refs(a[4]).forEach((o) => push(ix.psets, o, p)));
+        refs(a[5]).forEach((p) =>
+          refs(a[4]).forEach((o) => push(ix.psets, o, p)),
+        );
         break;
       }
       case "IFCRELASSOCIATESMATERIAL": {
@@ -293,7 +372,9 @@ function materialNames(m: Model, id: number, depth = 0, out: string[] = []) {
   const e = m.ents.get(id);
   if (!e || depth > 4) return out;
   if (e.type === "IFCMATERIAL") out.push(str(split(e.args)[0]));
-  else for (const r of e.args.match(/#\d+/g) ?? []) materialNames(m, Number(r.slice(1)), depth + 1, out);
+  else
+    for (const r of e.args.match(/#\d+/g) ?? [])
+      materialNames(m, Number(r.slice(1)), depth + 1, out);
   return out;
 }
 
@@ -309,7 +390,10 @@ function propsOf(m: Model, ix: Index, id: number) {
       const pr = m.ents.get(ref(r));
       if (!pr) continue;
       const b = split(pr.args);
-      if (pr.type === "IFCPROPERTYSINGLEVALUE" || pr.type === "IFCPROPERTYENUMERATEDVALUE")
+      if (
+        pr.type === "IFCPROPERTYSINGLEVALUE" ||
+        pr.type === "IFCPROPERTYENUMERATEDVALUE"
+      )
         out.set(`${pname}.${str(b[0])}`.toLowerCase(), unwrap(b[2]));
     }
   }
@@ -323,15 +407,22 @@ function matcher(op: string, raw: string) {
   const rx = /^\/([\s\S]+)\/$/.exec(v);
   let eq: (s: string) => boolean;
   try {
-    if (rx) { const r = new RegExp(rx[1], "i"); eq = (s) => r.test(s); }
-    else {
+    if (rx) {
+      const r = new RegExp(rx[1], "i");
+      eq = (s) => r.test(s);
+    } else {
       const t = (q ? q[1] : v).toLowerCase();
       if (t.includes("*")) {
-        const r = new RegExp("^" + t.split("*").map(escapeRe).join(".*") + "$", "i");
+        const r = new RegExp(
+          "^" + t.split("*").map(escapeRe).join(".*") + "$",
+          "i",
+        );
         eq = (s) => r.test(s);
       } else eq = (s) => s.toLowerCase() === t;
     }
-  } catch { eq = () => false; }
+  } catch {
+    eq = () => false;
+  }
   const n = Number(q ? q[1] : v);
   return (vals: string[]) => {
     if (op === "=") return vals.some(eq);
@@ -339,14 +430,26 @@ function matcher(op: string, raw: string) {
     return vals.some((s) => {
       const x = Number(s);
       if (isNaN(x) || isNaN(n)) return false;
-      return op === ">" ? x > n : op === "<" ? x < n : op === ">=" ? x >= n : x <= n;
+      return op === ">"
+        ? x > n
+        : op === "<"
+          ? x < n
+          : op === ">="
+            ? x >= n
+            : x <= n;
     });
   };
 }
 
-const ATTR_INDEX: Record<string, number> = { globalid: 0, name: 2, description: 3, objecttype: 4, tag: 7 };
+const ATTR_INDEX: Record<string, number> = {
+  globalid: 0,
+  name: 2,
+  description: 3,
+  objecttype: 4,
+  tag: 7,
+};
 
-function select(m: Model, query: string) {
+export function select(m: Model, query: string) {
   const ix = indexOf(m);
   const ids = new Set<number>();
 
@@ -367,17 +470,25 @@ function select(m: Model, query: string) {
         expandClass(cm[2].toUpperCase()).forEach((c) => set.add(c));
         continue;
       }
-      if (/^[0-9A-Za-z_$]{22}$/.test(term)) { guids.add(term); continue; }
+      if (/^[0-9A-Za-z_$]{22}$/.test(term)) {
+        guids.add(term);
+        continue;
+      }
 
       const fm = /^([^=!<>"']+?)\s*(!=|>=|<=|=|>|<)\s*([\s\S]+)$/.exec(term);
-      if (!fm) { valid = false; console.warn("selector: cannot parse", term); break; }
+      if (!fm) {
+        valid = false;
+        console.warn("selector: cannot parse", term);
+        break;
+      }
       const key = fm[1].trim().toLowerCase();
       const test = matcher(fm[2], fm[3]);
 
       if (key === "location" || key === "parent") {
         preds.push((id) => {
           const names: string[] = [];
-          let p = ix.parent.get(id), n = 0;
+          let p = ix.parent.get(id),
+            n = 0;
           while (p !== undefined && n++ < 20) {
             names.push(str(argsOf(m, p)[2]));
             p = ix.parent.get(p);
@@ -394,7 +505,10 @@ function select(m: Model, query: string) {
       } else if (key === "material") {
         preds.push((id) => {
           const t = ix.typeOf.get(id);
-          const src = [...(ix.materials.get(id) ?? []), ...(t !== undefined ? ix.materials.get(t) ?? [] : [])];
+          const src = [
+            ...(ix.materials.get(id) ?? []),
+            ...(t !== undefined ? (ix.materials.get(t) ?? []) : []),
+          ];
           return test(src.flatMap((r) => materialNames(m, r)));
         });
       } else if (key in ATTR_INDEX) {
@@ -402,7 +516,11 @@ function select(m: Model, query: string) {
       } else {
         // Pset.Prop, plus "Status" as shorthand for EPset_Status.Status
         const pk = key === "status" ? "epset_status.status" : key;
-        if (!pk.includes(".")) { valid = false; console.warn("selector: unknown filter", term); break; }
+        if (!pk.includes(".")) {
+          valid = false;
+          console.warn("selector: unknown filter", term);
+          break;
+        }
         preds.push((id) => {
           const v = propsOf(m, ix, id).get(pk);
           return test(v === undefined ? [] : [v]);
@@ -416,7 +534,16 @@ function select(m: Model, query: string) {
     for (const id of base) {
       const e = m.ents.get(id);
       if (!e || notClasses.has(e.type)) continue;
-      if (hasId && !(classes.has(e.type) || (guids.size > 0 && e.args[0] === "'" && guids.has(e.args.slice(1, 23))))) continue;
+      if (
+        hasId &&
+        !(
+          classes.has(e.type) ||
+          (guids.size > 0 &&
+            e.args[0] === "'" &&
+            guids.has(e.args.slice(1, 23)))
+        )
+      )
+        continue;
       if (preds.every((p) => p(id, e))) ids.add(id);
     }
   }
@@ -430,6 +557,10 @@ export function createDrawingView(
   shift: { x: number; y: number; z: number },
   say: (msg: string) => void,
   signal: AbortSignal,
+  bounds: () => {
+    min: { x: number; y: number; z: number };
+    max: { x: number; y: number; z: number };
+  } | null,
 ) {
   const camera = renderer.getCamera();
   let model: Model | null = null;
@@ -473,20 +604,8 @@ export function createDrawingView(
   });
   const orbitBtn = button(() => {
     free = !free;
-    if (free && view) {
-      const c = camera as unknown as CameraExtras;
-      const pos = c.getPosition();
-      const tgt = c.getTarget();
-      if (pos && tgt) {
-        const d = Math.hypot(pos.x - tgt.x, pos.y - tgt.y, pos.z - tgt.z);
-        const a = 0.45; // radians
-        const np = add(
-          add(mul(view.z, Math.cos(a) * d), mul(view.y, -Math.sin(a) * d)),
-          [tgt.x, tgt.y, tgt.z] as N3,
-        );
-        c.setPosition(...np);
-      }
-    }
+    if (free) enterOrbit();
+    else place(); // Orbit off = back to the exact plan
     label();
   });
   const cutBtn = button(() => {
@@ -659,27 +778,66 @@ export function createDrawingView(
     label();
   }
 
-    // Fit the whole sheet in the window. Stays in the drawing (unlike close()).
+    // What is worth looking at: the model's centre pulled into the view box, plus its radius.
+  function focusOf(): { c: N3; r: number } | null {
+    const b = bounds();
+    if (!view || !b) return null;
+    const mc: N3 = [
+      (b.min.x + b.max.x) / 2,
+      (b.min.y + b.max.y) / 2,
+      (b.min.z + b.max.z) / 2,
+    ];
+    const r = Math.max(
+      Math.hypot(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z) / 2,
+      0.5,
+    );
+    const rel = add(mc, mul(view.p, -1));
+    const cl = (v: number, lo: number, hi: number) =>
+      Math.max(lo, Math.min(hi, v));
+    const lx = cl(dot(rel, view.x), -view.w / 2, view.w / 2);
+    const ly = cl(dot(rel, view.y), -view.h / 2, view.h / 2);
+    const lz = cl(dot(rel, view.z), -view.depth, 0);
+    const c = add(
+      add(add(view.p, mul(view.x, lx)), mul(view.y, ly)),
+      mul(view.z, lz),
+    );
+    return { c, r };
+  }
+
+  // Look at the focus point from direction dir, sized so the whole model fits.
+  function frameFocus(dir: N3, f: { c: N3; r: number }) {
+    const c = camera as unknown as CameraExtras;
+    const half = f.r * 1.1;
+    const dist = ortho ? f.r * 3 : half / Math.tan(fovRad() / 2);
+    c.setUp(0, 1, 0);
+    c.setTarget(...f.c);
+    c.setPosition(...add(f.c, mul(norm(dir), dist)));
+    if (ortho) c.setOrthoSize(half);
+  }
+
+  function enterOrbit() {
+    const f = focusOf();
+    if (!view || !f) return;
+    const a = 0.5; // tilt away from the flat view, radians
+    // Elevations/sections: look from above. Plans: tilt from the bottom edge.
+    const lift = Math.abs(view.y[1]) > 0.7 ? view.y : mul(view.y, -1);
+    frameFocus(add(mul(view.z, Math.cos(a)), mul(lift, Math.sin(a))), f);
+  }
+
+  // Fit the whole sheet in the window. Stays in the drawing (unlike close()).
   function fit() {
     if (!view) return;
     if (!free) return place(); // locked plan: exact plan pose
 
-    // Free orbit: keep the viewing direction, only re-centre and re-zoom.
+    // Free orbit: keep the viewing direction, frame the model.
+    const f = focusOf();
+    if (!f) return place();
     const c = camera as unknown as CameraExtras;
-    const { p, z, w, h, depth } = view;
-    const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
-    const half = Math.max(h / 2, w / 2 / aspect) * 1.05;
-    const target = add(p, mul(z, -depth / 2));
     const pos = c.getPosition();
-    const dir: N3 = pos
-      ? norm([pos.x - target[0], pos.y - target[1], pos.z - target[2]])
-      : z;
-    const dist = ortho
-      ? depth / 2 + Math.max(w, h)
-      : half / Math.tan(fovRad() / 2);
-    c.setTarget(...target);
-    c.setPosition(...add(target, mul(dir, dist)));
-    if (ortho) c.setOrthoSize(half);
+    const tgt = c.getTarget();
+    const dir: N3 =
+      pos && tgt ? [pos.x - tgt.x, pos.y - tgt.y, pos.z - tgt.z] : view.z;
+    frameFocus(dir, f);
   }
 
   function close() {
@@ -739,8 +897,22 @@ export function createDrawingView(
       exclude = select(model, String(props.Exclude ?? ""));
 
       // ---- debug logs (paste here) ----
-      console.log("include", inc, "->", include?.size, "exclude", String(props.Exclude), "->", exclude.size);
-      console.log("pipes:", [...(include ?? [])].filter((i) => model!.ents.get(i)?.type.startsWith("IFCPIPE")).length);
+      console.log(
+        "include",
+        inc,
+        "->",
+        include?.size,
+        "exclude",
+        String(props.Exclude),
+        "->",
+        exclude.size,
+      );
+      console.log(
+        "pipes:",
+        [...(include ?? [])].filter((i) =>
+          model!.ents.get(i)?.type.startsWith("IFCPIPE"),
+        ).length,
+      );
 
       bar.style.display = "flex";
       place();

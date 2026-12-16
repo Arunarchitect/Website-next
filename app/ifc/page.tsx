@@ -102,7 +102,7 @@ function IfcPageInner() {
     <main className="ifc-page">
       <div className="ifc-topbar">
         {model && (
-          <Link className="ifc-btn" href="/ifcviewer">
+          <Link className="ifc-btn" href="/ifcmodels">
             All models
           </Link>
         )}

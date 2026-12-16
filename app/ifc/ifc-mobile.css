@@ -23,6 +23,8 @@
 
   /* Right edge: home and zoom buttons. Pinch also zooms. */
   .ifc-zoom { right: 8px; top: 150px; transform: none; padding: 5px; }
+    /* Undo / redo / show all: left edge, mirroring the zoom column */
+  .ifc-history { left: 8px; top: 150px; transform: none; }
   .ifc-zoom input[type="range"] { display: none; }
 
   /* Bottom toolbar. It stays above the menu backdrop, so you can switch menus directly. */
@@ -45,7 +47,7 @@
 
   /* Only one bottom panel at a time. */
   .ifc-canvas-wrap:has(.ifc-sheet, .ifc-secbar, .ifc-pop) :is(.ifc-joy, .ifc-vert, .ifc-selbar, .ifc-hint) { display: none; }
-  .ifc-canvas-wrap:has(.ifc-sheet, .ifc-pop) :is(.ifc-zoom, .ifc-mbar) { display: none; }
+  .ifc-canvas-wrap:has(.ifc-sheet, .ifc-pop) :is(.ifc-zoom, .ifc-mbar, .ifc-history) { display: none; }
   .ifc-canvas-wrap:has(.ifc-mbar .ifc-measure.on) .ifc-selbar { display: none; }
 }
 
@@ -72,6 +74,7 @@
   .ifc-chip.ifc-chip2 { top: 100px; right: 64px; }
 
   .ifc-zoom { top: 60px; right: 8px; transform: none; padding: 4px; gap: 4px; }
+  .ifc-history { left: 8px; top: 100px; transform: none; padding: 4px; gap: 4px; }
   .ifc-zoom input[type="range"] { display: none; }
   .ifc-zbtn { width: 38px; height: 38px; }
 
@@ -87,5 +90,47 @@
   .ifc-pop { top: 60px; bottom: 8px; left: auto; right: 8px; width: 300px; max-height: none; overflow: auto; }
   .ifc-secbar, .ifc-secbar.lift { top: 60px; bottom: 8px; left: auto; right: 8px; width: 300px; max-height: none; }
   .ifc-sheet { top: 0; bottom: 0; left: auto; right: 0; width: 300px; max-height: none; border-radius: 0; }
-  .ifc-canvas-wrap:has(.ifc-sheet, .ifc-secbar, .ifc-pop) :is(.ifc-zoom, .ifc-jump, .ifc-selbar) { display: none !important; }
+  .ifc-canvas-wrap:has(.ifc-sheet, .ifc-secbar, .ifc-pop) :is(.ifc-zoom, .ifc-jump, .ifc-selbar, .ifc-history) { display: none !important; }
 }
+
+/* ---------- Full-screen game mode (Walk / Fly) ---------- */
+/* Covers the page top bar and site navigation too, even where real full screen is unavailable. */
+.ifc-canvas-wrap.ifc-full {
+  position: fixed !important;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 9999;
+}
+/* Everything except the joystick, ▲▼, Speed and the exit button goes away. */
+.ifc-full :is(
+  .ifc-modes, .ifc-caption, .ifc-menus, .ifc-zoom, .ifc-history, .ifc-mbar,
+  .ifc-selbar, .ifc-hint, .ifc-backdrop, .ifc-pop, .ifc-sheet, .ifc-secbar,
+  .ifc-chip:not(.ifc-speed)
+) { display: none !important; }
+
+/* Controls sit low, like a game pad (this overrides the toolbar spacing and the selection lift). */
+.ifc-full :is(.ifc-joy, .ifc-vert) {
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important;
+}
+.ifc-full .ifc-chip.ifc-speed {
+  top: calc(12px + env(safe-area-inset-top, 0px)) !important;
+  left: 12px !important;
+  right: auto !important;
+}
+
+.ifc-fullexit {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: 12px;
+  z-index: 30;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font-size: 15px;
+  opacity: 0.55;
+}
+.ifc-fullexit:active { opacity: 1; }
