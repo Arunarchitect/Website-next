@@ -114,7 +114,7 @@ export function createMeasure(
     bar.classList.remove("open");
     tools.classList.remove("on");
   };
-  button("✕ Close", closeStrip);
+  button("✕ Close", closeStrip).style.order = "1"; // last, after buttons other tools add
 
   function setActive(on: boolean) {
     active = on;

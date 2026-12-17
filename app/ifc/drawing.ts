@@ -597,12 +597,11 @@ export function createDrawingView(
   const notes = createAnnotations(host, canvas, camera, signal);
 
   const bar = document.createElement("div");
-  bar.style.cssText =
-    "position:absolute;top:56px;left:50%;transform:translateX(-50%);z-index:20;display:none;gap:6px;flex-wrap:wrap;justify-content:center;max-width:94vw";
+  bar.className = "ifc-dbar ifc-glass";
   const button = (onClick: () => void) => {
     const b = document.createElement("button");
-    b.style.cssText =
-      "padding:7px 12px;border:1px solid #c5ced6;border-radius:6px;background:#fff;color:#14212b;font:13px system-ui;white-space:nowrap";
+    b.type = "button";
+    b.className = "ifc-act";
     b.addEventListener("click", onClick, { signal });
     bar.appendChild(b);
     return b;
@@ -889,7 +888,7 @@ export function createDrawingView(
     view = null;
     free = false;
     notes.clear();
-    bar.style.display = "none";
+    bar.classList.remove("open");
     restoreFov();
     camera.setProjectionMode("perspective");
     camera.setUp(0, 1, 0);
@@ -960,7 +959,7 @@ export function createDrawingView(
         ).length,
       );
 
-      bar.style.display = "flex";
+      bar.classList.add("open");
       place();
       const count = notes.load(model, id, [shift.x, shift.y, shift.z], scale, {
         view: next,

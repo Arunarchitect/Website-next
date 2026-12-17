@@ -5,7 +5,7 @@ export type V3 = { x: number; y: number; z: number };
 export type Box = { min: V3; max: V3 };
 export type Mode = "orbit" | "pan" | "walk" | "fly";
 export type LayerKey = "openings" | "spaces" | "types" | "demolished";
-export type Panel = null | "views" | "layers" | "help" | "info" | "drawings" | "section" | "search";
+export type Panel = null | "views" | "layers" | "help" | "info" | "drawings" | "section" | "search" | "sun";
 
 export const VIEWS = [
   { id: "iso", label: "Isometric" },
@@ -267,7 +267,7 @@ export const DRAWING_FLIP = 1;
 type Axes = { x: V3; y: V3; z: V3 };
 type StepEnt = { type: string; args: string };
 
-function splitArgs(s: string): string[] {
+export function splitArgs(s: string): string[] {
   const out: string[] = [];
   let depth = 0;
   let inStr = false;

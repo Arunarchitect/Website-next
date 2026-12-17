@@ -50,10 +50,10 @@ export function createCapture(
   );
   const panel = make(
     "div",
-    "position:absolute;left:50%;top:110px;transform:translateX(-50%);width:max-content;max-width:min(440px,calc(100% - 16px));max-height:calc(100% - 118px);overflow:auto;display:none;flex-wrap:wrap;justify-content:center;gap:4px;padding:6px;z-index:7",
+    "",
     host,
   );
-  panel.className = "ifc-glass";
+  panel.className = "ifc-photo ifc-glass";
 
   const lensButtons = LENSES.map((mm) =>
     button(`${mm}mm`, panel, () => {
@@ -83,6 +83,7 @@ export function createCapture(
     camera.setTarget(t.x, p.y, t.z);
   });
   button("⬇ Save", panel, () => void save()).classList.add("on");
+  button("✕", panel, () => setOpen(false)).setAttribute("aria-label", "Close photo");
   const trigger = button("📷 Photo", host.querySelector(".ifc-mbar") ?? host, () => setOpen(!open));
 
   // Highlight the current choice in each row.
@@ -107,7 +108,7 @@ export function createCapture(
     if (on) normalFov = camera.getFOV();
     else camera.setFOV(normalFov);
     open = on;
-    panel.style.display = on ? "flex" : "none";
+    panel.classList.toggle("open", on);
     guide.style.display = on ? "block" : "none";
     trigger.classList.toggle("on", on);
     mark();

@@ -21,6 +21,7 @@ Browser-based IFC viewer for Bonsai models, built with Next.js and [ifc-lite](ht
 | `walk.ts` | Gravity, steps, wall collision, stacking jumps, low-gap dive, Go through |
 | `landing.ts` | Where Walk puts you down (nearest level ground in view) and the glide to it |
 | `explain.ts` | Explain (labels one by one) and Identify (label at the crosshair) |
+| `sun.ts`, `useSun.ts`, `SunPanel.tsx` | Sun position, lighting, site location and north; state; panel |
 | `voice.ts` | Reads labels aloud with the browser's speech; picks a female English voice |
 | `labels.ts` | Label text: type name, class, size, material, description |
 | `motion.ts` | Tilt the phone to look around |
@@ -40,6 +41,7 @@ Each frame, in `draw()`: `ar.update()`, `motion.update()` (skipped during AR), m
 | Selection | Focus, Isolate, Hide, properties. Hidden objects can't be picked. |
 | Layers | Openings, spaces and type definitions start hidden |
 | Section | Single cut or box |
+| Sun | Sunlight and shadows for a date, time and place. Reads `IfcSite` latitude/longitude and the context's `TrueNorth`; values set by hand are remembered per file name in the browser. Drawings stay flat. |
 | Drawings | `IfcAnnotation` with `EPset_Drawing` become camera presets |
 | Measure | Snaps to vertex, edge, face. Free, X, Y, Z, XY, XZ, YZ. Metric or ft-in. |
 | Walk physics | Eye 1.6 m, steps up to 0.3 m. Each jump click adds about 0.9 m, also in the air. Gaps from about 1 m high are entered tucked. Doors are passable. |

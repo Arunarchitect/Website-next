@@ -1,104 +1,94 @@
-/* Phone layout. Import after ifc.css. */
-.ifc-mbar { position: absolute; left: 10px; top: 180px; z-index: 5; display: flex; flex-direction: column; gap: 4px; padding: 4px; }
-.ifc-search { width: 100%; box-sizing: border-box; min-height: 40px; padding: 0 12px; font-size: 16px; color: #eee; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); border-radius: 10px; }
-.ifc-gtitle { font-size: 12px; color: #aaa; margin-bottom: 6px; }
-.ifc-drawings { max-height: 70%; overflow: auto; }
+/* Small viewers. Import after ifc.css. */
 
-@media (max-width: 700px) {
+/* Upright phone: menus become a bottom toolbar, panels open above it. */
+@container viewer (max-width: 559.98px) or ((max-width: 780px) and (min-height: 500.01px)) {
   /* --dock is the space taken by the bottom toolbar. */
-  .ifc-canvas-wrap { --dock: calc(62px + env(safe-area-inset-bottom, 0px)); }
+  .ifc-canvas-wrap > * { --side: 0px !important; --dock: calc(64px + env(safe-area-inset-bottom, 0px)); }
 
-  /* Top: navigation modes, then help and status, then measure tools. */
-  .ifc-modes { top: 8px; left: 8px; right: 8px; }
-  .ifc-mode { flex: 1; padding: 0; }
-  .ifc-caption { top: 64px; left: 8px; font-size: 0; text-shadow: none; }
-  .ifc-help-btn { width: 32px; height: 32px; }
-  .ifc-chip { top: 64px; left: auto; right: 8px; min-height: 32px; }
-  .ifc-chip.ifc-speed { left: 48px; right: auto; }
-  .ifc-chip.ifc-chip2 { top: 104px; }
-  .ifc-toast { top: 140px; }
+  .ifc-modes { top: 8px; left: 8px; right: 8px; width: auto; }
+  /* One line that scrolls sideways if several chips are on. */
+  .ifc-status { top: 62px; left: 8px; right: 112px; width: auto; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; pointer-events: auto; }
+  .ifc-status > * { flex: none; }
+  .ifc-canvas-wrap:has(.ifc-mbar.open) .ifc-status { right: 148px; }
+  .ifc-mbar { top: 62px; left: auto; right: 8px; max-height: calc(100% - 70px - var(--dock)); }
+  .ifc-canvas-wrap:has(.ifc-joy) .ifc-mbar { max-height: calc(100% - 70px - var(--dock) - 190px); }
+  .ifc-canvas-wrap:has(.ifc-joy):has(.ifc-selbar) .ifc-mbar { max-height: calc(100% - 70px - var(--dock) - 230px); }
+  .ifc-mbar .ifc-act { min-height: 36px; }
+  .ifc-zoom { top: 104px; left: 8px; transform: none; }
+  .ifc-zstep { display: none; }
+  .ifc-toast { top: 112px; }
 
-  .ifc-mbar { top: 104px; left: 8px; width: fit-content; max-width: calc(100% - 72px); flex-direction: row; flex-wrap: wrap; }
-  .ifc-mbar .ifc-act { flex: 0 0 auto; min-height: 36px; }
-
-  /* Right edge: home and zoom buttons. Pinch also zooms. */
-  .ifc-zoom { right: 8px; top: 150px; transform: none; padding: 5px; }
-    /* Undo / redo / show all: left edge, mirroring the zoom column */
-  .ifc-history { left: 8px; top: 150px; transform: none; }
-  .ifc-zoom input[type="range"] { display: none; }
-
-  /* Bottom toolbar. It stays above the menu backdrop, so you can switch menus directly. */
-  .ifc-menus { top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); left: 8px; right: 8px; gap: 6px; z-index: 22; }
+  .ifc-menus { top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); left: 8px; right: 8px; z-index: 22; }
   .ifc-round { flex: 1; width: auto; min-width: 0; }
 
-  /* Stacked above the toolbar: selection bar, then movement controls. */
-  .ifc-selbar { left: 8px; right: 8px; bottom: var(--dock); max-width: none; }
-  .ifc-joy, .ifc-joy.lift { width: 100px; height: 100px; left: 12px; bottom: calc(var(--dock) + 8px); }
-  .ifc-joy-knob { width: 42px; height: 42px; }
-  .ifc-vert, .ifc-vert.lift { left: auto; right: 12px; bottom: calc(var(--dock) + 8px); }
-  .ifc-canvas-wrap:has(.ifc-selbar) :is(.ifc-joy, .ifc-vert) { bottom: calc(var(--dock) + 106px); }
-  /* Explain bar: beside the joystick, above it while the selection bar is open. */
-  .ifc-exbar { left: 120px; bottom: calc(var(--dock) + 8px); transform: none; gap: 4px; padding: 4px; }
-  .ifc-exbar.lift { bottom: calc(var(--dock) + 182px); }
-  .ifc-exbar .ifc-act { min-width: 34px; padding: 0 8px; }
-  .ifc-excount { min-width: 46px; padding: 0 2px; font-size: 12px; }
-  .ifc-lbl { max-width: 180px; }
+  /* Stacked above the toolbar: selection or drawing bar, then movement. */
+  .ifc-selbar, .ifc-canvas-wrap:has(.ifc-joy) .ifc-selbar { left: 8px; right: 8px; width: auto; transform: none; bottom: var(--dock); }
+  .ifc-dbar { bottom: var(--dock); max-width: calc(100% - 16px); }
+  .ifc-canvas-wrap:has(.ifc-dbar.open) .ifc-selbar { bottom: calc(var(--dock) + 60px); }
   .ifc-hint { bottom: var(--dock); max-width: calc(100% - 16px); }
 
-  /* Panels open upwards from the toolbar. */
-  .ifc-backdrop { z-index: 20; background: rgba(0,0,0,.3); }
-  .ifc-pop { z-index: 21; top: auto; bottom: var(--dock); left: 8px; right: 8px; width: auto; max-height: 60%; overflow: auto; }
-  .ifc-sheet { left: 8px; right: 8px; bottom: var(--dock); max-height: 45%; border-radius: 16px; }
-  .ifc-secbar, .ifc-secbar.lift { left: 8px; right: 8px; bottom: var(--dock); max-width: none; max-height: 45%; }
+  .ifc-joy { width: 100px; height: 100px; left: 12px; bottom: calc(var(--dock) + 8px); }
+  .ifc-joy-knob { width: 42px; height: 42px; }
+  .ifc-vert { left: auto; right: 12px; bottom: calc(var(--dock) + 8px); }
+  .ifc-canvas-wrap :is(.ifc-jump, .ifc-through) { bottom: calc(var(--dock) + 8px) !important; }
+  /* Explain sits above the movement row. */
+  .ifc-canvas-wrap:has(.ifc-joy) .ifc-exbar, .ifc-canvas-wrap:has(.ifc-joy):has(.ifc-selbar) .ifc-exbar { left: 12px; transform: none; bottom: calc(var(--dock) + 118px); gap: 4px; padding: 4px; }
+  .ifc-exbar .ifc-act { min-width: 34px; padding: 0 8px; }
+  .ifc-canvas-wrap:has(.ifc-selbar) :is(.ifc-joy, .ifc-vert) { bottom: calc(var(--dock) + 104px); }
+  .ifc-canvas-wrap:has(.ifc-selbar) :is(.ifc-jump, .ifc-through) { bottom: calc(var(--dock) + 104px) !important; }
+  .ifc-canvas-wrap:has(.ifc-selbar):has(.ifc-joy) .ifc-exbar { display: none; }
+  .ifc-lbl { max-width: 180px; }
 
-  /* Only one bottom panel at a time. */
-  .ifc-canvas-wrap:has(.ifc-sheet, .ifc-secbar, .ifc-pop) :is(.ifc-joy, .ifc-vert, .ifc-selbar, .ifc-hint, .ifc-exbar) { display: none; }
-  .ifc-canvas-wrap:has(.ifc-sheet, .ifc-pop) :is(.ifc-zoom, .ifc-mbar, .ifc-history) { display: none; }
+  /* Panels: full width, above the toolbar. The toolbar stays usable. */
+  .ifc-backdrop { z-index: 20; background: rgba(0,0,0,.3); }
+  .ifc-pop, .ifc-secbar, .ifc-sheet { z-index: 21; top: auto; bottom: var(--dock); left: 8px; right: 8px; width: auto; max-height: min(52%, 430px); }
+  .ifc-canvas-wrap:has(.ifc-pop, .ifc-secbar, .ifc-sheet) :is(.ifc-joy, .ifc-vert, .ifc-jump, .ifc-through, .ifc-selbar, .ifc-dbar, .ifc-hint, .ifc-exbar, .ifc-zoom, .ifc-mbar) { display: none !important; }
   .ifc-canvas-wrap:has(.ifc-mbar .ifc-measure.on) .ifc-selbar { display: none; }
+
+  .ifc-photo { top: 62px; }
+  .ifc-photo .ifc-act { padding: 0 9px !important; }
+  .ifc-canvas-wrap:has(.ifc-photo.open) :is(.ifc-zoom, .ifc-exbar) { display: none; }
 }
 
-/* Tool strip stays closed until Tools is tapped. Active tools remain visible. */
-.ifc-mbar:not(.open) .ifc-act:not(.ifc-tools):not(.on) { display: none !important; }
+/* Short upright phone: no room for the rail while walking with something selected. */
+@container viewer (max-width: 559.98px) and (max-height: 600px) {
+  .ifc-canvas-wrap:has(.ifc-joy):has(.ifc-selbar) .ifc-zoom { display: none; }
+}
 
-/* Phone on its side: little height, plenty of width. */
-@media (orientation: landscape) and (max-height: 500px) {
-  .ifc-topbar { padding: 4px 8px; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
-  .ifc-topbar .ifc-btn { min-height: 32px; padding: 4px 10px; }
+/* Phone on its side: little height, plenty of width. The rail lies flat under the modes. */
+@container viewer (min-width: 560px) and (max-height: 500px) {
+  .ifc-canvas-wrap > * { --side: 0px !important; }
+  .ifc-modes { top: 8px; left: 8px; width: 200px; height: 44px; }
+  .ifc-mode { font-size: 12px; }
+  .ifc-mbar { top: 8px; left: 214px; max-height: calc(100% - 16px); }
+  .ifc-mbar .ifc-act { min-height: 36px; }
+  .ifc-menus { top: 8px; right: 8px; gap: 3px; }
+  .ifc-round { width: 40px; height: 44px; }
+  .ifc-round .t { display: none; }
+  .ifc-zoom { top: 58px; left: 8px; transform: none; flex-direction: row; padding: 3px; }
+  .ifc-zbtn { width: 34px; height: 34px; }
+  .ifc-zstep, .ifc-sep { display: none; }
+  .ifc-status { top: 62px; left: 204px; width: auto; right: 8px; }
+  .ifc-canvas-wrap:has(.ifc-mbar.open) :is(.ifc-status, .ifc-exbar, .ifc-selbar) { display: none; }
+  .ifc-toast { top: 58px; }
 
-  /* One top row: modes, tools, menus. */
-  .ifc-modes { top: 8px; left: 8px; right: auto; }
-  .ifc-mode { flex: none; padding: 0 10px; }
-  .ifc-mbar { top: 8px; left: 250px; right: auto; width: fit-content; max-width: calc(100% - 500px); flex-direction: row; flex-wrap: wrap; }
-  .ifc-mbar .ifc-act { flex: 0 0 auto; min-height: 38px; }
-  .ifc-menus { top: 8px; bottom: auto; left: auto; right: 8px; gap: 4px; }
-  .ifc-round { flex: none; width: 54px; height: 44px; }
-
-  .ifc-caption { top: 60px; left: 8px; font-size: 0; text-shadow: none; }
-  .ifc-help-btn { width: 32px; height: 32px; }
-  .ifc-chip { top: 60px; left: auto; right: 64px; }
-  .ifc-chip.ifc-speed { left: 48px; right: auto; }
-  .ifc-chip.ifc-chip2 { top: 100px; right: 64px; }
-
-  .ifc-zoom { top: 60px; right: 8px; transform: none; padding: 4px; gap: 4px; }
-  .ifc-history { left: 8px; top: 100px; transform: none; padding: 4px; gap: 4px; }
-  .ifc-zoom input[type="range"] { display: none; }
-  .ifc-zbtn { width: 38px; height: 38px; }
-
-  /* Thumbs: movement bottom-left, jump bottom-right, selection between them. */
-  .ifc-joy, .ifc-joy.lift, .ifc-canvas-wrap:has(.ifc-selbar) .ifc-joy { width: 96px; height: 96px; left: 12px; bottom: 12px; }
-  .ifc-vert, .ifc-vert.lift, .ifc-canvas-wrap:has(.ifc-selbar) .ifc-vert { left: 120px; right: auto; bottom: 12px; gap: 6px; }
+  /* Thumbs: movement bottom left, jump bottom right, bars between them. */
+  .ifc-joy { width: 96px; height: 96px; left: 12px; bottom: 12px; }
+  .ifc-vert { left: 120px; bottom: 12px; gap: 6px; }
   .ifc-vbtn { width: 45px; height: 45px; }
-  .ifc-jump { bottom: 12px !important; }
-  .ifc-selbar { left: 180px; right: 88px; bottom: 8px; width: auto; transform: none; max-width: none; }
-  .ifc-exbar { left: 180px; bottom: 12px; transform: none; }
-  .ifc-exbar.lift { bottom: 108px; }
+  .ifc-canvas-wrap :is(.ifc-jump, .ifc-through) { bottom: 12px !important; }
   .ifc-hint { bottom: 8px; }
+  .ifc-selbar { bottom: 8px; }
+  .ifc-canvas-wrap:has(.ifc-joy) .ifc-selbar { left: 176px; right: 160px; width: auto; transform: none; bottom: 8px; }
+  .ifc-canvas-wrap:has(.ifc-joy) .ifc-selname { display: none; }
+  .ifc-canvas-wrap:has(.ifc-joy) .ifc-exbar { left: 176px; transform: none; bottom: 12px; }
+  .ifc-canvas-wrap:has(.ifc-joy):has(.ifc-selbar) .ifc-exbar { bottom: 72px; }
 
-  /* Panels open on the right so the model stays visible. */
-  .ifc-pop { top: 60px; bottom: 8px; left: auto; right: 8px; width: 300px; max-height: none; overflow: auto; }
-  .ifc-secbar, .ifc-secbar.lift { top: 60px; bottom: 8px; left: auto; right: 8px; width: 300px; max-height: none; }
-  .ifc-sheet { top: 0; bottom: 0; left: auto; right: 0; width: 300px; max-height: none; border-radius: 0; }
-  .ifc-canvas-wrap:has(.ifc-sheet, .ifc-secbar, .ifc-pop) :is(.ifc-zoom, .ifc-jump, .ifc-selbar, .ifc-history) { display: none !important; }
+  /* Panels on the right, so the model stays visible. */
+  .ifc-pop, .ifc-secbar, .ifc-sheet { top: 58px; right: 8px; width: 290px; max-height: calc(100% - 66px); padding: 10px; }
+  .ifc-canvas-wrap:has(.ifc-pop, .ifc-secbar, .ifc-sheet) :is(.ifc-jump, .ifc-through, .ifc-selbar, .ifc-exbar, .ifc-hint, .ifc-dbar, .ifc-status) { display: none !important; }
+  .ifc-photo { top: auto; bottom: 8px; }
+  .ifc-canvas-wrap:has(.ifc-photo.open) :is(.ifc-joy, .ifc-vert, .ifc-exbar, .ifc-jump, .ifc-through) { display: none !important; }
 }
 
 /* ---------- Full-screen game mode (Walk / Fly) ---------- */
@@ -110,22 +100,18 @@
   height: 100%;
   z-index: 9999;
 }
-/* Everything except the joystick, ▲▼, Explain, Speed and the exit button goes away. */
+/* Everything except the joystick, ▲▼, Explain, Jump, Speed and the exit button goes away. */
 .ifc-full :is(
-  .ifc-modes, .ifc-caption, .ifc-menus, .ifc-zoom, .ifc-history, .ifc-mbar,
+  .ifc-modes, .ifc-menus, .ifc-zoom, .ifc-mbar, .ifc-photo, .ifc-dbar,
   .ifc-selbar, .ifc-hint, .ifc-backdrop, .ifc-pop, .ifc-sheet, .ifc-secbar,
   .ifc-chip:not(.ifc-speed)
 ) { display: none !important; }
 
 /* Controls sit low, like a game pad (this overrides the toolbar spacing and the selection lift). */
-.ifc-full :is(.ifc-joy, .ifc-vert, .ifc-exbar) {
+.ifc-full :is(.ifc-joy, .ifc-vert, .ifc-exbar, .ifc-jump, .ifc-through) {
   bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important;
 }
-.ifc-full .ifc-chip.ifc-speed {
-  top: calc(12px + env(safe-area-inset-top, 0px)) !important;
-  left: 12px !important;
-  right: auto !important;
-}
+.ifc-full .ifc-status { top: calc(12px + env(safe-area-inset-top, 0px)); left: 12px; }
 
 .ifc-fullexit {
   position: absolute;
@@ -142,10 +128,3 @@
   opacity: 0.55;
 }
 .ifc-fullexit:active { opacity: 1; }
-
-/* Upright phone in Fly: the Explain bar goes above the joystick, clear of the ▲▼ buttons. */
-@media (max-width: 700px) and (min-height: 501px) {
-  .ifc-canvas-wrap:has(.ifc-vert) .ifc-exbar { left: 12px; bottom: calc(var(--dock) + 134px); }
-  .ifc-canvas-wrap:has(.ifc-vert) .ifc-exbar.lift { bottom: calc(var(--dock) + 232px); }
-  .ifc-full:has(.ifc-vert) .ifc-exbar { bottom: calc(146px + env(safe-area-inset-bottom, 0px)) !important; }
-}

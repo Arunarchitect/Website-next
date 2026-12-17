@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as RPointerEvent } from "react";
 import { useIfcViewer } from "./useIfcViewer";
+import SunPanel from "./SunPanel";
 import {
   BOX_AXES,
   KIND_ORDER,
@@ -11,7 +12,6 @@ import {
   SPEED_LABELS,
   VIEWS,
   ZOOM_BUTTON_RATE,
-  ZOOM_LEVER_MAX,
 } from "./ifc-utils";
 
 // ---- On-screen joystick: x (right) and y (forward) in -1..1 ----
@@ -123,7 +123,6 @@ export default function IfcViewer({ file }: { file: File }) {
   const { apiRef, selection, panel, mode, section } = v;
 
   // UI-only state
-  const [lever, setLever] = useState(0);
   const [drawingQuery, setDrawingQuery] = useState("");
     const [query, setQuery] = useState("");
   const [found, setFound] = useState<number | null>(null);
@@ -173,17 +172,6 @@ export default function IfcViewer({ file }: { file: File }) {
     if (full && panel) v.setPanel(null);
   }, [full, panel, v.setPanel]);
 
-  // Zoom lever: up = zoom in. If inverted in your browser, use -Math.sign(val).
-  const onLever = (val: number) => {
-    setLever(val);
-    apiRef.current?.zoomRate(
-      Math.sign(val) * Math.pow(Math.abs(val) / 100, 2) * ZOOM_LEVER_MAX,
-    );
-  };
-  const releaseLever = () => {
-    setLever(0);
-    apiRef.current?.zoomRate(0);
-  };
   const holdZoom = (dir: 1 | -1) =>
     apiRef.current?.zoomRate(dir * ZOOM_BUTTON_RATE);
   const stopZoom = () => apiRef.current?.zoomRate(0);
@@ -221,41 +209,44 @@ export default function IfcViewer({ file }: { file: File }) {
               </button>
             ))}
           </div>
-          <div className="ifc-caption">
-            <span>{MODE_HELP[mode]}</span>
+          {/* Help and whatever is currently switched on */}
+          <div className="ifc-status">
             <button
-              className="ifc-help-btn"
+              className="ifc-chip ifc-help-btn"
               aria-label="Help"
+              title={MODE_HELP[mode]}
               onClick={() => v.togglePanel("help")}
             >
               ?
             </button>
+            {walkingish && (
+              <button className="ifc-chip ifc-speed" onClick={v.cycleSpeed}>
+                Speed: {SPEED_LABELS[v.speedIdx]}
+              </button>
+            )}
+            {hasHidden && (
+              <button
+                className="ifc-chip on"
+                title="Show all hidden (Alt+H)"
+                onClick={() => apiRef.current?.showAll()}
+              >
+                {v.hiddenInfo.isolated
+                  ? "Isolated"
+                  : `${v.hiddenInfo.hidden} hidden`}{" "}
+                · Show all
+              </button>
+            )}
+            {section.on && panel !== "section" && (
+              <button
+                className="ifc-chip on"
+                aria-label="Clear section"
+                title="Clear section"
+                onClick={() => v.updateSection({ on: false })}
+              >
+                Section ✕
+              </button>
+            )}
           </div>
-          {walkingish && (
-            <button className="ifc-chip ifc-speed" onClick={v.cycleSpeed}>
-              Speed: {SPEED_LABELS[v.speedIdx]}
-            </button>
-          )}
-          {hasHidden && (
-            <button
-              className="ifc-chip"
-              onClick={() => apiRef.current?.showAll()}
-            >
-              {v.hiddenInfo.isolated
-                ? "Isolated"
-                : `${v.hiddenInfo.hidden} hidden`}{" "}
-              · Show all
-            </button>
-          )}
-          {section.on && panel !== "section" && (
-            <button
-              className="ifc-chip ifc-chip2"
-              onClick={() => v.updateSection({ on: false })}
-            >
-              {section.mode === "box" ? "Section box" : "Section cut"} on ·
-              Clear
-            </button>
-          )}
 
           {/* Top-right menus */}
           <div className="ifc-menus">
@@ -295,6 +286,17 @@ export default function IfcViewer({ file }: { file: File }) {
               <span className="g">✂</span>
               <span className="t">Section</span>
             </button>
+            <button
+              className={`ifc-round ifc-glass ${panel === "sun" || v.sun.on ? "on" : ""}`}
+              onClick={() => {
+                if (panel !== "sun" && !v.sun.on) v.updateSun({ on: true });
+                v.togglePanel("sun");
+              }}
+              aria-label="Sun"
+            >
+              <span className="g">☀</span>
+              <span className="t">Sun</span>
+            </button>
             {v.drawingList.length > 0 && (
               <button
                 className={`ifc-round ifc-glass ${panel === "drawings" ? "on" : ""}`}
@@ -306,8 +308,50 @@ export default function IfcViewer({ file }: { file: File }) {
               </button>
             )}
           </div>
-          {/* Undo / redo (works with Ctrl+Z / Ctrl+Shift+Z on desktop) */}
-          <div className="ifc-history ifc-glass" aria-label="History">
+          {/* One rail: view, zoom, undo */}
+          <div className="ifc-zoom ifc-glass" role="group" aria-label="View and history">
+            <button
+              className="ifc-zbtn"
+              aria-label="Home view"
+              title="Home (0)"
+              onClick={() => apiRef.current?.home()}
+            >
+              ⌂
+            </button>
+            <button
+              className="ifc-zbtn"
+              aria-label="Fit all"
+              title="Fit all (1)"
+              onClick={() => apiRef.current?.fitAll()}
+            >
+              ⤢
+            </button>
+            {walkingish && (
+              <button
+                className="ifc-zbtn"
+                aria-label="Full screen"
+                title="Full screen"
+                onClick={enterFull}
+              >
+                ⛶
+              </button>
+            )}
+            {/* Touch screens pinch instead */}
+            {([1, -1] as const).map((dir) => (
+              <button
+                key={dir}
+                className="ifc-zbtn ifc-zstep"
+                aria-label={dir === 1 ? "Zoom in" : "Zoom out"}
+                title={dir === 1 ? "Zoom in (hold)" : "Zoom out (hold)"}
+                onPointerDown={() => holdZoom(dir)}
+                onPointerUp={stopZoom}
+                onPointerLeave={stopZoom}
+                onPointerCancel={stopZoom}
+              >
+                {dir === 1 ? "＋" : "－"}
+              </button>
+            ))}
+            <i className="ifc-sep" />
             <button
               className="ifc-zbtn"
               aria-label="Undo"
@@ -325,75 +369,6 @@ export default function IfcViewer({ file }: { file: File }) {
               onClick={() => apiRef.current?.redo()}
             >
               ↷
-            </button>
-                        <button
-              className="ifc-zbtn"
-              aria-label="Show all"
-              title="Show all hidden (Alt+H)"
-              disabled={!hasHidden}
-              onClick={() => apiRef.current?.showAll()}
-            >
-              👁
-            </button>
-          </div>
-          {/* Zoom column with Home */}
-          <div className="ifc-zoom ifc-glass" aria-label="Zoom">
-            <button
-              className="ifc-zbtn"
-              aria-label="Home view"
-              onClick={() => apiRef.current?.home()}
-            >
-              ⌂
-            </button>
-            <button
-              className="ifc-zbtn"
-              aria-label="Fit all"
-              title="Fit all (1)"
-              onClick={() => apiRef.current?.fitAll()}
-            >
-              ⤢
-            </button>
-                        {walkingish && (
-              <button
-                className="ifc-zbtn"
-                aria-label="Full screen"
-                title="Full screen"
-                onClick={enterFull}
-              >
-                ⛶
-              </button>
-            )}
-            <button
-              className="ifc-zbtn"
-              aria-label="Zoom in"
-              onPointerDown={() => holdZoom(1)}
-              onPointerUp={stopZoom}
-              onPointerLeave={stopZoom}
-              onPointerCancel={stopZoom}
-            >
-              ＋
-            </button>
-            <input
-              type="range"
-              min={-100}
-              max={100}
-              step={1}
-              value={lever}
-              aria-label="Zoom lever"
-              onChange={(e) => onLever(Number(e.target.value))}
-              onPointerUp={releaseLever}
-              onPointerCancel={releaseLever}
-              onBlur={releaseLever}
-            />
-            <button
-              className="ifc-zbtn"
-              aria-label="Zoom out"
-              onPointerDown={() => holdZoom(-1)}
-              onPointerUp={stopZoom}
-              onPointerLeave={stopZoom}
-              onPointerCancel={stopZoom}
-            >
-              －
             </button>
           </div>
 
@@ -523,16 +498,6 @@ export default function IfcViewer({ file }: { file: File }) {
               </button>
             </div>
           )}
-          {/* Exit full screen: small and faint so it stays out of the way */}
-          {full && (
-            <button
-              className="ifc-fullexit"
-              aria-label="Exit full screen"
-              onClick={exitFull}
-            >
-              ✕
-            </button>
-          )}
                     {/* Exit full screen: small and faint so it stays out of the way */}
           {full && (
             <button
@@ -594,7 +559,7 @@ export default function IfcViewer({ file }: { file: File }) {
           {/* Section controls (no backdrop, so the model stays interactive) */}
           {panel === "section" && (
             <div
-              className={`ifc-secbar ifc-glass ${selection || walkingish ? "lift" : ""}`}
+              className="ifc-secbar ifc-glass"
             >
               <div className="ifc-sec-head">
                 <span>Section</span>
@@ -714,6 +679,19 @@ export default function IfcViewer({ file }: { file: File }) {
                 </>
               )}
             </div>
+          )}
+
+          {/* Sun and shadows (no backdrop either) */}
+          {panel === "sun" && (
+            <SunPanel
+              sun={v.sun}
+              source={v.source}
+              onChange={v.updateSun}
+              onSite={v.updateSite}
+              onReset={v.resetSite}
+              onFront={() => apiRef.current?.view("front")}
+              onClose={() => v.setPanel(null)}
+            />
           )}
 
           {/* Popovers */}
@@ -941,7 +919,7 @@ export default function IfcViewer({ file }: { file: File }) {
                 labels aloud.
               </p>
               <p>
-                <b>Any mode</b>: pinch or use the zoom bar to zoom. Two fingers
+                <b>Any mode</b>: pinch, scroll or use ＋ － to zoom. Two fingers
                 drag to move.
               </p>
               <p>
@@ -951,6 +929,10 @@ export default function IfcViewer({ file }: { file: File }) {
               <p>
                 <b>Section</b>: cut the model with one slicing plane, or crop it
                 with a resizable box.
+              </p>
+              <p>
+                <b>Sun</b>: real sunlight and shadows for a date and time. Set
+                the location and north once per model.
               </p>
                             <p className="ifc-keys">
                 Desktop: right-drag pans · wheel zooms · F focus · H hide ·

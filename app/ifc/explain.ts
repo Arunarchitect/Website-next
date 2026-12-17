@@ -18,7 +18,7 @@ const IDENTIFY_MS = 160; // time between identify checks
 const EDGE = { top: 60, bottom: 90, side: 8 }; // px kept clear of cards (bottom: at least)
 const GAP = 6; // px between cards
 // On-screen controls that cards must not cover.
-const CONTROLS = ".ifc-joy, .ifc-vert, .ifc-jump, .ifc-through, .ifc-zoom, .ifc-history, .ifc-mbar, .ifc-exbar, .ifc-selbar";
+const CONTROLS = ".ifc-joy, .ifc-vert, .ifc-jump, .ifc-through, .ifc-zoom, .ifc-mbar, .ifc-exbar, .ifc-selbar, .ifc-status, .ifc-menus, .ifc-pop, .ifc-secbar, .ifc-sheet";
 
 // ---------- Types ----------
 export type LabelInfo = {

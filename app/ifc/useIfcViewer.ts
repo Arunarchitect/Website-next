@@ -13,6 +13,8 @@ import { createMotion } from "./motion";
 import { createArWalk } from "./arwalk";
 import { createCapture } from "./capture";
 import { createDrawingView } from "./drawing";
+import { readSite, sunLighting } from "./sun";
+import { useSun } from "./useSun";
 import { readModel, select } from "./drawing";
 import {
   add,
@@ -103,6 +105,7 @@ export function useIfcViewer(file: File) {
   const [section, setSectionState] = useState<SectionState>(SECTION_DEFAULT);
   const [history, setHistory] = useState({ undo: 0, redo: 0 });
   const [explain, setExplain] = useState<ExplainState>(EXPLAIN_OFF);
+  const { setIfcSite, sunRef, ...sunUi } = useSun(file.name);
 
   // Section state lives in a ref too, so the render loop reads it without re-running the effect.
   const updateSection = useCallback((patch: Partial<SectionState>) => {
@@ -353,6 +356,13 @@ export function useIfcViewer(file: File) {
           console.warn("could not read demolished status", e);
         }
       })();
+
+      // Location and true north for the sun.
+      getText()
+        .then((text) => {
+          if (!signal.aborted) setIfcSite(readSite(text));
+        })
+        .catch((e) => console.warn("could not read the site location", e));
 
       // ---- Bonsai drawings ----
       const drawingProps = (id: number) =>
@@ -727,6 +737,7 @@ export function useIfcViewer(file: File) {
         signal,
       );
 
+      const phone = window.matchMedia("(pointer: coarse)").matches;
       let last = performance.now();
       const draw = () => {
         const now = performance.now();
@@ -808,6 +819,7 @@ export function useIfcViewer(file: File) {
                   ],
                 }
               : undefined,
+          ...(sheet.active ? {} : sunLighting(sunRef.current, phone)), // drawings stay flat
           ...sheet.overrides(hiddenIds, isolatedIds), // must stay last
         });
         sheet.afterRender();
@@ -1305,7 +1317,7 @@ export function useIfcViewer(file: File) {
       observer?.disconnect();
       canvas.remove();
     };
-  }, [file, updateSection]);
+  }, [file, updateSection, setIfcSite, sunRef]);
 
   return {
     hostRef,
@@ -1332,5 +1344,6 @@ export function useIfcViewer(file: File) {
     history,
     explain,
     updateSection,
+    ...sunUi,
   };
 }
