@@ -15,7 +15,7 @@ import type { WalkCollisionWorld } from './walkCollisionWorld';
 import { TriangleList } from './walkTriangles';
 import { closestSegmentTriangle } from './walkGeometry';
 
-export const WALK_RADIUS = 0.3;
+export const WALK_RADIUS = 0.15;
 export const WALK_STAND_HEIGHT = 1.75;
 export const WALK_CROUCH_HEIGHT = 1.2;
 /** Modelflick: tucked body for squeezing through low gaps (at least twice WALK_RADIUS). */

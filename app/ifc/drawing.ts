@@ -16,7 +16,8 @@ export type View = {
   w: number;
   h: number;
   depth: number;
-  box: boolean;
+  box: boolean; // true: flat drawing, false: perspective camera standing at p
+  near: number; // perspective: where the picture starts, metres in front of p
 };
 
 // Extra methods the runtime camera exposes but the renderer typings omit.
@@ -155,7 +156,19 @@ function readView(m: Model, id: number, shift: N3): View | null {
     if (!items) continue;
     for (const item of list(items)) {
       if (m.ents.get(ref(item))?.type !== "IFCCSGSOLID") continue;
-      const solidId = ref(argsOf(m, ref(item))[0]);
+      let solidId = ref(argsOf(m, ref(item))[0]);
+      let near = 0;
+      // Bonsai cuts the tip off a perspective pyramid at the camera's clip start:
+      // IfcBooleanResult(DIFFERENCE, pyramid, half space).
+      while (/^IFCBOOLEAN(CLIPPING)?RESULT$/.test(m.ents.get(solidId)?.type ?? "")) {
+        const [, first, second] = argsOf(m, solidId);
+        const tool = m.ents.get(ref(second));
+        if (tool?.type === "IFCHALFSPACESOLID") {
+          const surface = ref(argsOf(m, ref(second))[0]);
+          near = Math.max(near, -axisPlacement(m, ref(argsOf(m, surface)[0])).o[2]);
+        }
+        solidId = ref(first);
+      }
       const type = m.ents.get(solidId)?.type;
       if (type !== "IFCBLOCK" && type !== "IFCRECTANGULARPYRAMID") continue;
       const s = argsOf(m, solidId);
@@ -179,11 +192,15 @@ function readView(m: Model, id: number, shift: N3): View | null {
         h: h * u,
         depth: d * u,
         box: type === "IFCBLOCK",
+        near: near * u,
       };
     }
   }
   return null;
 }
+
+// Perspective drawings: how far ahead Orbit turns around and Pan is measured, metres.
+const LOOK_AHEAD = 3;
 
 // ---- Bonsai selector: class, GlobalId, location, type, material, attributes, Pset.Prop, Status ----
 type Index = {
@@ -575,6 +592,7 @@ export function createDrawingView(
   let withModel = true; // print the 3D cut (raster) under the vector layer
   let busy = false;
   let pending: ((url: string) => void) | null = null;
+  let normalFov: number | null = null; // the viewer's own angle, while a perspective drawing is open
 
   const notes = createAnnotations(host, canvas, camera, signal);
 
@@ -589,13 +607,13 @@ export function createDrawingView(
     bar.appendChild(b);
     return b;
   };
-  // Plan: back to the orthographic plan, locked
-  button(() => {
+  // Plan / Camera: back to the exact drawing view, locked
+  const homeBtn = button(() => {
     if (!view) return;
     free = false;
     ortho = view.box;
     place();
-  }).textContent = "Plan";
+  });
   const projBtn = button(() => {
     if (!view) return;
     ortho = !ortho;
@@ -621,8 +639,10 @@ export function createDrawingView(
     withModel = !withModel;
     label();
   });
-  button(() => void exportSheet("svg")).textContent = "SVG";
-  button(() => void exportSheet("pdf")).textContent = "PDF";
+  const svgBtn = button(() => void exportSheet("svg"));
+  svgBtn.textContent = "SVG";
+  const pdfBtn = button(() => void exportSheet("pdf"));
+  pdfBtn.textContent = "PDF";
   button(() => close()).textContent = "Exit drawing";
   host.appendChild(bar);
   signal.addEventListener("abort", () => bar.remove());
@@ -632,6 +652,11 @@ export function createDrawingView(
     cutBtn.textContent = `Cut: ${style}`;
     orbitBtn.textContent = `Orbit: ${free ? "on" : "off"}`;
     modelBtn.textContent = `Print model: ${withModel ? "on" : "off"}`;
+    // Paper scale, cuts and parallel projection mean nothing in a perspective drawing.
+    const flat = !view || view.box;
+    homeBtn.textContent = flat ? "Plan" : "Camera";
+    for (const b of [projBtn, cutBtn, modelBtn, svgBtn, pdfBtn])
+      b.style.display = flat ? "" : "none";
   };
 
   const fovRad = () => {
@@ -761,10 +786,28 @@ export function createDrawingView(
     }
   }
 
+  function restoreFov() {
+    if (normalFov !== null) camera.setFOV(normalFov);
+    normalFov = null;
+  }
+
+  // Stand where the Blender camera stands, with an angle that shows its whole picture.
+  function placePerspective(v: View, aspect: number) {
+    normalFov ??= camera.getFOV();
+    const half = Math.max(v.h / 2, v.w / 2 / aspect) / v.depth;
+    camera.setProjectionMode("perspective");
+    camera.setFOV(2 * Math.atan(half));
+    camera.setUp(...v.y);
+    camera.setPosition(...v.p);
+    camera.setTarget(...add(v.p, mul(v.z, -LOOK_AHEAD)));
+    label();
+  }
+
   function place() {
     if (!view) return;
     const { p, y, z, w, h, depth } = view;
     const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
+    if (!view.box) return placePerspective(view, aspect);
     const half = Math.max(h / 2, w / 2 / aspect) * 1.05;
     const fov = fovRad();
     const target = add(p, mul(z, -depth / 2));
@@ -816,6 +859,7 @@ export function createDrawingView(
   }
 
   function enterOrbit() {
+    if (view && !view.box) return; // stay in the room, just unlock the view
     const f = focusOf();
     if (!view || !f) return;
     const a = 0.5; // tilt away from the flat view, radians
@@ -827,7 +871,7 @@ export function createDrawingView(
   // Fit the whole sheet in the window. Stays in the drawing (unlike close()).
   function fit() {
     if (!view) return;
-    if (!free) return place(); // locked plan: exact plan pose
+    if (!free || !view.box) return place(); // locked plan: exact plan pose
 
     // Free orbit: keep the viewing direction, frame the model.
     const f = focusOf();
@@ -846,6 +890,7 @@ export function createDrawingView(
     free = false;
     notes.clear();
     bar.style.display = "none";
+    restoreFov();
     camera.setProjectionMode("perspective");
     camera.setUp(0, 1, 0);
   }
@@ -884,6 +929,7 @@ export function createDrawingView(
       if (signal.aborted) return;
       const next = readView(model, id, [shift.x, shift.y, shift.z]);
       if (!next) return say("This drawing has no readable camera");
+      restoreFov();
       view = next;
       ortho = next.box;
       drawingName = name;
@@ -923,7 +969,7 @@ export function createDrawingView(
         hidden,
         plan: next.box && next.z[1] > 0.9, // looking down = plan view
       });
-      if (!count) say("No annotations in this drawing's group");
+      if (!count && next.box) say("No annotations in this drawing's group");
     },
     update: notes.update,
     visible(hiddenIds: Set<number>, isolatedIds: Set<number> | null) {
@@ -942,7 +988,16 @@ export function createDrawingView(
       isolatedIds: Set<number> | null,
     ): Partial<RenderOptions> {
       if (!view) return {};
-      const { p, x, y, z, w, h, depth, box } = view;
+      const { p, x, y, z, w, h, depth, box, near } = view;
+      if (!box) {
+        return {
+          ...this.visible(hiddenIds, isolatedIds),
+          // Only a camera set to look through a wall has a clip start worth cutting at.
+          ...(near > 0.05 && !free
+            ? { sectionPlane: plane(z, add(p, mul(z, -near))), clipBox: undefined }
+            : {}),
+        };
+      }
       const cut = plane(z, p, true);
       cut.capStyle = {
         fillColor:
@@ -958,14 +1013,12 @@ export function createDrawingView(
         widthPx: 1,
       };
       const extra = [plane(mul(z, -1), add(p, mul(z, -depth)))];
-      if (box) {
-        for (const [axis, size] of [
-          [x, w],
-          [y, h],
-        ] as const) {
-          extra.push(plane(axis, add(p, mul(axis, size / 2))));
-          extra.push(plane(mul(axis, -1), add(p, mul(axis, -size / 2))));
-        }
+      for (const [axis, size] of [
+        [x, w],
+        [y, h],
+      ] as const) {
+        extra.push(plane(axis, add(p, mul(axis, size / 2))));
+        extra.push(plane(mul(axis, -1), add(p, mul(axis, -size / 2))));
       }
       return {
         ...this.visible(hiddenIds, isolatedIds),
