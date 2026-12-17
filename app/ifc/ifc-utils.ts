@@ -82,6 +82,9 @@ export type Api = {
   undo(): void;
   redo(): void;
   search(query: string): Promise<number>; // returns how many objects matched
+  explain(action: "play" | "pause" | "next" | "replay" | "close"): void; // play also resumes
+  identify(on: boolean): void;
+  voice(on: boolean): void; // speaker for Explain and Identify
 };
 
 // ---------- Constants ----------

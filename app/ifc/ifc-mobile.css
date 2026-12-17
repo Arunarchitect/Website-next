@@ -37,6 +37,12 @@
   .ifc-joy-knob { width: 42px; height: 42px; }
   .ifc-vert, .ifc-vert.lift { left: auto; right: 12px; bottom: calc(var(--dock) + 8px); }
   .ifc-canvas-wrap:has(.ifc-selbar) :is(.ifc-joy, .ifc-vert) { bottom: calc(var(--dock) + 106px); }
+  /* Explain bar: beside the joystick, above it while the selection bar is open. */
+  .ifc-exbar { left: 120px; bottom: calc(var(--dock) + 8px); transform: none; gap: 4px; padding: 4px; }
+  .ifc-exbar.lift { bottom: calc(var(--dock) + 182px); }
+  .ifc-exbar .ifc-act { min-width: 34px; padding: 0 8px; }
+  .ifc-excount { min-width: 46px; padding: 0 2px; font-size: 12px; }
+  .ifc-lbl { max-width: 180px; }
   .ifc-hint { bottom: var(--dock); max-width: calc(100% - 16px); }
 
   /* Panels open upwards from the toolbar. */
@@ -46,7 +52,7 @@
   .ifc-secbar, .ifc-secbar.lift { left: 8px; right: 8px; bottom: var(--dock); max-width: none; max-height: 45%; }
 
   /* Only one bottom panel at a time. */
-  .ifc-canvas-wrap:has(.ifc-sheet, .ifc-secbar, .ifc-pop) :is(.ifc-joy, .ifc-vert, .ifc-selbar, .ifc-hint) { display: none; }
+  .ifc-canvas-wrap:has(.ifc-sheet, .ifc-secbar, .ifc-pop) :is(.ifc-joy, .ifc-vert, .ifc-selbar, .ifc-hint, .ifc-exbar) { display: none; }
   .ifc-canvas-wrap:has(.ifc-sheet, .ifc-pop) :is(.ifc-zoom, .ifc-mbar, .ifc-history) { display: none; }
   .ifc-canvas-wrap:has(.ifc-mbar .ifc-measure.on) .ifc-selbar { display: none; }
 }
@@ -84,6 +90,8 @@
   .ifc-vbtn { width: 45px; height: 45px; }
   .ifc-jump { bottom: 12px !important; }
   .ifc-selbar { left: 180px; right: 88px; bottom: 8px; width: auto; transform: none; max-width: none; }
+  .ifc-exbar { left: 180px; bottom: 12px; transform: none; }
+  .ifc-exbar.lift { bottom: 108px; }
   .ifc-hint { bottom: 8px; }
 
   /* Panels open on the right so the model stays visible. */
@@ -102,7 +110,7 @@
   height: 100%;
   z-index: 9999;
 }
-/* Everything except the joystick, ▲▼, Speed and the exit button goes away. */
+/* Everything except the joystick, ▲▼, Explain, Speed and the exit button goes away. */
 .ifc-full :is(
   .ifc-modes, .ifc-caption, .ifc-menus, .ifc-zoom, .ifc-history, .ifc-mbar,
   .ifc-selbar, .ifc-hint, .ifc-backdrop, .ifc-pop, .ifc-sheet, .ifc-secbar,
@@ -110,7 +118,7 @@
 ) { display: none !important; }
 
 /* Controls sit low, like a game pad (this overrides the toolbar spacing and the selection lift). */
-.ifc-full :is(.ifc-joy, .ifc-vert) {
+.ifc-full :is(.ifc-joy, .ifc-vert, .ifc-exbar) {
   bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important;
 }
 .ifc-full .ifc-chip.ifc-speed {
@@ -134,3 +142,10 @@
   opacity: 0.55;
 }
 .ifc-fullexit:active { opacity: 1; }
+
+/* Upright phone in Fly: the Explain bar goes above the joystick, clear of the ▲▼ buttons. */
+@media (max-width: 700px) and (min-height: 501px) {
+  .ifc-canvas-wrap:has(.ifc-vert) .ifc-exbar { left: 12px; bottom: calc(var(--dock) + 134px); }
+  .ifc-canvas-wrap:has(.ifc-vert) .ifc-exbar.lift { bottom: calc(var(--dock) + 232px); }
+  .ifc-full:has(.ifc-vert) .ifc-exbar { bottom: calc(146px + env(safe-area-inset-bottom, 0px)) !important; }
+}

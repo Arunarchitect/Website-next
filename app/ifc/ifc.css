@@ -155,3 +155,24 @@
   border-radius: 12px;
 }
 .ifc-history .ifc-zbtn:disabled { opacity: 0.35; }
+
+/* ---------- Explain / Identify (Walk and Fly) ---------- */
+.ifc-exbar { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 6px; padding: 5px; }
+.ifc-exbar.lift { bottom: 112px; }
+.ifc-exbar .ifc-act { flex: none; min-width: 42px; padding: 0 12px; }
+.ifc-excount { color: #eee; min-width: 54px; padding: 0 4px; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.ifc-lbl { width: max-content; max-width: 220px; padding: 8px 10px; border-radius: 10px; color: #eee; font-size: 12px; line-height: 1.35; animation: ifc-lbl-in .2s ease-out; }
+.ifc-lbl-title { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.ifc-lbl-kind { color: #a5b4fc; }
+.ifc-lbl-row { display: flex; gap: 8px; margin-top: 3px; }
+.ifc-lbl-row .k { flex: none; width: 50px; color: #a8a8ba; }
+.ifc-lbl-row .v { overflow-wrap: anywhere; }
+.ifc-lbl.small { max-width: 160px; padding: 4px 8px; }
+.ifc-lbl.small .ifc-lbl-title { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ifc-lbl.small :is(.ifc-lbl-kind, .ifc-lbl-row) { display: none; }
+.ifc-lbl-dot { width: 10px; height: 10px; border-radius: 50%; background: #4f46e5; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
+.ifc-lbl-line { stroke: #4f46e5; stroke-width: 1.5; }
+.ifc-cross { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.5), inset 0 0 0 1px rgba(0,0,0,.5); }
+@keyframes ifc-lbl-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ifc-lbl { animation: none; } }

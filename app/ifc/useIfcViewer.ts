@@ -6,6 +6,9 @@ import { GeometryProcessor } from "@ifc-lite/geometry";
 import { Renderer } from "@ifc-lite/renderer";
 import { createMeasure } from "./measure";
 import { createWalker } from "./walk";
+import { createExplain, EXPLAIN_OFF } from "./explain";
+import type { ExplainState } from "./explain";
+import { createDescriber } from "./labels";
 import { createMotion } from "./motion";
 import { createArWalk } from "./arwalk";
 import { createCapture } from "./capture";
@@ -99,6 +102,7 @@ export function useIfcViewer(file: File) {
   const [drawingList, setDrawingList] = useState<DrawingDef[]>([]);
   const [section, setSectionState] = useState<SectionState>(SECTION_DEFAULT);
   const [history, setHistory] = useState({ undo: 0, redo: 0 });
+  const [explain, setExplain] = useState<ExplainState>(EXPLAIN_OFF);
 
   // Section state lives in a ref too, so the render loop reads it without re-running the effect.
   const updateSection = useCallback((patch: Partial<SectionState>) => {
@@ -676,6 +680,53 @@ export function useIfcViewer(file: File) {
         () => b0,
       );
 
+      // Explain and Identify look through these: they enclose or annotate real objects.
+      const notObjects = [
+        ...idsOfTypes(store, [
+          "IFCSPATIALZONE",
+          "IfcSpatialZone",
+          "IFCVIRTUALELEMENT",
+          "IfcVirtualElement",
+          "IFCANNOTATION",
+          "IfcAnnotation",
+          "IFCGRID",
+          "IfcGrid",
+        ]),
+        ...layerIds.openings,
+        ...layerIds.spaces,
+      ];
+      let skipCache: Set<number> | null = null;
+      let skipVer = -1;
+      const explainSkip = () => {
+        if (!skipCache || skipVer !== hiddenVersion) {
+          skipCache = new Set([...notObjects, ...hiddenIds]);
+          skipVer = hiddenVersion;
+        }
+        return skipCache;
+      };
+
+      // Object being explained. Highlighted without touching the user's selection.
+      let explainIds: Set<number> | null = null;
+      const explainer = createExplain(
+        host,
+        canvas,
+        renderer,
+        {
+          view: () => ({ hiddenIds: explainSkip(), isolatedIds }),
+          describe: createDescriber(store, (id) =>
+            asBox(scene.getEntityBoundingBox(id)),
+          ),
+          highlight: (id) => {
+            explainIds = id === null ? null : new Set([id]);
+          },
+          onChange: (s) => {
+            if (!signal.aborted) setExplain(s);
+          },
+          say,
+        },
+        signal,
+      );
+
       let last = performance.now();
       const draw = () => {
         const now = performance.now();
@@ -697,6 +748,7 @@ export function useIfcViewer(file: File) {
           );
         ar.update();
         if (!ar.active) motion.update();
+        let isMoving = false;
         if (modeRef.current === "walk" || modeRef.current === "fly") {
           const kx = (keys.has("d") ? 1 : 0) - (keys.has("a") ? 1 : 0);
           const ky = (keys.has("w") ? 1 : 0) - (keys.has("s") ? 1 : 0);
@@ -707,6 +759,7 @@ export function useIfcViewer(file: File) {
           const my = clamp(moveY + ky, -1, 1);
           const mv = modeRef.current === "fly" ? clamp(moveV + kv, -1, 1) : 0;
           const moving = mx !== 0 || my !== 0 || mv !== 0;
+          isMoving = moving;
           if (moving) anim = null;
           // Chosen speed at first, faster the longer the input is held, reset on release.
           heldFor = moving ? heldFor + dtSec : 0;
@@ -727,7 +780,7 @@ export function useIfcViewer(file: File) {
         const cutBox = sec.on && sec.mode === "box";
         photo.update();
         renderer.render({
-          selectedIds,
+          selectedIds: explainIds ?? selectedIds,
           hiddenIds,
           isolatedIds,
           clearColor: BG,
@@ -760,6 +813,12 @@ export function useIfcViewer(file: File) {
         sheet.afterRender();
         measure.update();
         sheet.update();
+        explainer.update(
+          (modeRef.current === "walk" || modeRef.current === "fly") &&
+            !ar.active &&
+            !measure.active,
+          isMoving,
+        );
         frame = requestAnimationFrame(draw);
       };
       draw();
@@ -855,6 +914,9 @@ export function useIfcViewer(file: File) {
         },
         undo,
         redo,
+        explain: (action) => explainer[action](),
+        identify: (on) => explainer.setIdentify(on),
+        voice: (on) => explainer.setVoice(on),
         search: async (raw: string) => {
           const text = raw.trim();
           if (!text) return 0;
@@ -1234,6 +1296,7 @@ export function useIfcViewer(file: File) {
     return () => {
       abort.abort();
       apiRef.current = null;
+      setExplain(EXPLAIN_OFF);
       cancelAnimationFrame(frame);
       clearInterval(creep);
       clearInterval(clock);
@@ -1267,6 +1330,7 @@ export function useIfcViewer(file: File) {
     drawingList,
     section,
     history,
+    explain,
     updateSection,
   };
 }

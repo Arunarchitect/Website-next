@@ -309,6 +309,14 @@ export class WalkSession {
     this.accumulator = 0;
   }
 
+  /** Modelflick: pull the feet up in mid-air. The eye stays where it is. */
+  liftFeet(dy: number): void {
+    this.character.feetY += dy;
+    this.prevY += dy;
+    this.visualY += dy;
+    this.eyeHeight -= dy;
+  }
+
   queueJump(): void {
     this.jumpQueued = true;
   }
@@ -339,7 +347,8 @@ export class WalkSession {
       this.accumulator -= WALK_TICK;
       this.prevX = c.feetX; this.prevY = c.feetY; this.prevZ = c.feetZ;
       if (this.physics) {
-        const speed = c.crouching ? CROUCH_SPEED : input.run ? RUN_SPEED : WALK_SPEED;
+        // Modelflick: run wins over crouch, so a low gap is passed at full speed.
+        const speed = input.run ? RUN_SPEED : c.crouching ? CROUCH_SPEED : WALK_SPEED;
         c.step(WALK_TICK, { wishX: wx * speed, wishZ: wz * speed, jump: input.jump || this.jumpQueued, crouch: input.crouch });
       } else {
         // Floating has no run: Shift goes up, like Space (#12224).
@@ -362,7 +371,8 @@ export class WalkSession {
     } else {
       this.visualY = y;
     }
-    const targetEye = c.crouching && this.physics ? WALK_CROUCH_EYE : WALK_STAND_EYE;
+    // Modelflick: keep the eye inside a tucked body.
+    const targetEye = c.crouching && this.physics ? Math.min(WALK_CROUCH_EYE, c.height - 0.13) : WALK_STAND_EYE;
     this.eyeHeight += (targetEye - this.eyeHeight) * (1 - Math.exp(-12 * elapsed));
     return { x, y: this.visualY + this.eyeHeight, z };
   }
@@ -383,7 +393,7 @@ export class WalkSession {
     const c = this.character;
     if (this.jumpQueued) return false;
     // The same target `frame` eases toward: float mode stands up from a crouch.
-    const targetEye = c.crouching && this.physics ? WALK_CROUCH_EYE : WALK_STAND_EYE;
+    const targetEye = c.crouching && this.physics ? Math.min(WALK_CROUCH_EYE, c.height - 0.13) : WALK_STAND_EYE;
     if (Math.abs(this.eyeHeight - targetEye) >= 1e-3) return false;
     if (!this.physics) return true;
     return c.grounded && Math.abs(c.velX) < 1e-3 && Math.abs(c.velZ) < 1e-3 && c.velY === 0

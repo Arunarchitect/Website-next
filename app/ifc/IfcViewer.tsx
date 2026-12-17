@@ -137,6 +137,7 @@ export default function IfcViewer({ file }: { file: File }) {
 
   const ready = !v.progress && !v.error;
   const walkingish = mode === "walk" || mode === "fly";
+  const ex = v.explain;
   const hasHidden = v.hiddenInfo.hidden > 0 || v.hiddenInfo.isolated;
     // ---- Full-screen game mode (Walk / Fly) ----
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -403,6 +404,101 @@ export default function IfcViewer({ file }: { file: File }) {
               onMove={(x, y) => apiRef.current?.setMove(x, y)}
             />
           )}
+          {/* Explain the view, or identify what you look at */}
+          {walkingish && (
+            <div
+              className={`ifc-exbar ifc-glass ${selection ? "lift" : ""}`}
+              role="group"
+              aria-label="Explain"
+            >
+              {ex.phase === "off" ? (
+                <>
+                  <button
+                    className="ifc-act"
+                    title="Label the objects in view, one by one"
+                    onClick={() => apiRef.current?.explain("play")}
+                  >
+                    Explain
+                  </button>
+                  <button
+                    className={`ifc-act ${ex.identify ? "on" : ""}`}
+                    aria-pressed={ex.identify}
+                    title="Label the object you point at"
+                    onClick={() => apiRef.current?.identify(!ex.identify)}
+                  >
+                    Identify
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="ifc-excount" aria-live="polite">
+                    {ex.phase === "scanning"
+                      ? "Looking…"
+                      : `${ex.shown} / ${ex.total}`}
+                  </span>
+                  {ex.phase === "playing" && (
+                    <button
+                      className="ifc-act"
+                      aria-label="Pause"
+                      title="Pause"
+                      onClick={() => apiRef.current?.explain("pause")}
+                    >
+                      ❚❚
+                    </button>
+                  )}
+                  {ex.phase === "paused" && (
+                    <button
+                      className="ifc-act"
+                      aria-label="Continue"
+                      title="Continue"
+                      onClick={() => apiRef.current?.explain("play")}
+                    >
+                      ▶
+                    </button>
+                  )}
+                  {(ex.phase === "playing" || ex.phase === "paused") && (
+                    <button
+                      className="ifc-act"
+                      aria-label="Next"
+                      title="Next"
+                      onClick={() => apiRef.current?.explain("next")}
+                    >
+                      ❯
+                    </button>
+                  )}
+                  {ex.phase === "done" && (
+                    <button
+                      className="ifc-act"
+                      aria-label="Replay"
+                      title="Replay"
+                      onClick={() => apiRef.current?.explain("replay")}
+                    >
+                      ↻
+                    </button>
+                  )}
+                  <button
+                    className="ifc-act"
+                    aria-label="Close explanation"
+                    title="Close"
+                    onClick={() => apiRef.current?.explain("close")}
+                  >
+                    ✕
+                  </button>
+                </>
+              )}
+              {ex.canSpeak && (
+                <button
+                  className={`ifc-act ${ex.voice ? "on" : ""}`}
+                  aria-label="Read aloud"
+                  aria-pressed={ex.voice}
+                  title={ex.voice ? "Speaker on" : "Speaker off"}
+                  onClick={() => apiRef.current?.voice(!ex.voice)}
+                >
+                  {ex.voice ? "🔊" : "🔇"}
+                </button>
+              )}
+            </div>
+          )}
           {mode === "fly" && (
             <div className={`ifc-vert ${selection ? "lift" : ""}`}>
               <button
@@ -448,7 +544,7 @@ export default function IfcViewer({ file }: { file: File }) {
             </button>
           )}
           {/* First-use hint */}
-          {v.hint && !selection && (
+          {v.hint && !selection && !walkingish && (
             <div className="ifc-hint ifc-glass">
               Drag to rotate · Pinch to zoom · Double-tap an object to zoom to
               it
@@ -832,6 +928,17 @@ export default function IfcViewer({ file }: { file: File }) {
               <p>
                 <b>Walk / Fly</b>: hold the stick to move, drag the model to
                 look. Fly adds ▲▼ for height.
+              </p>
+              <p>
+                <b>Jump</b> (Walk): click again in the air to go higher. Keep
+                moving towards a low gap to dive through it. <b>Go through</b>{" "}
+                passes the wall ahead and lands on whatever is behind it.
+              </p>
+              <p>
+                <b>Explain</b> (Walk / Fly): stand still and the objects in view
+                get labels one by one. Moving closes it. <b>Identify</b> labels
+                whatever is at the crosshair or under the mouse. 🔊 reads the
+                labels aloud.
               </p>
               <p>
                 <b>Any mode</b>: pinch or use the zoom bar to zoom. Two fingers

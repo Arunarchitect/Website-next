@@ -18,7 +18,11 @@ Browser-based IFC viewer for Bonsai models, built with Next.js and [ifc-lite](ht
 | `useIfcViewer.ts` | Engine: loading, render loop, camera, selection, layers, section |
 | `ifc-utils.ts` | Types, constants, vector helpers, drawing camera reader |
 | `measure.ts` | Tools strip, measuring, translucent section box |
-| `walk.ts` | Gravity, steps, wall collision, jump |
+| `walk.ts` | Gravity, steps, wall collision, stacking jumps, low-gap dive, Go through |
+| `landing.ts` | Where Walk puts you down (nearest level ground in view) and the glide to it |
+| `explain.ts` | Explain (labels one by one) and Identify (label at the crosshair) |
+| `voice.ts` | Reads labels aloud with the browser's speech; picks a female English voice |
+| `labels.ts` | Label text: type name, class, size, material, description |
 | `motion.ts` | Tilt the phone to look around |
 | `arwalk.ts` | Real-scale walking with WebXR |
 | `capture.ts` | Focal length framing and PNG export |
@@ -26,7 +30,7 @@ Browser-based IFC viewer for Bonsai models, built with Next.js and [ifc-lite](ht
 
 The tool files build their own DOM and are created inside `start()` in the hook. `measure.ts` must be created first, because it owns the `.ifc-mbar` strip the others add buttons to.
 
-Each frame, in `draw()`: `ar.update()`, `motion.update()` (skipped during AR), movement, `photo.update()`, render, `measure.update()`.
+Each frame, in `draw()`: `ar.update()`, `motion.update()` (skipped during AR), movement, `photo.update()`, render, `measure.update()`, `explainer.update()`.
 
 ## Features
 
@@ -38,7 +42,8 @@ Each frame, in `draw()`: `ar.update()`, `motion.update()` (skipped during AR), m
 | Section | Single cut or box |
 | Drawings | `IfcAnnotation` with `EPset_Drawing` become camera presets |
 | Measure | Snaps to vertex, edge, face. Free, X, Y, Z, XY, XZ, YZ. Metric or ft-in. |
-| Walk physics | Eye 1.6 m, steps up to 0.4 m, jump clears about 1 m. Doors are passable. |
+| Walk physics | Eye 1.6 m, steps up to 0.3 m. Each jump click adds about 0.9 m, also in the air. Gaps from about 1 m high are entered tucked. Doors are passable. |
+| Explain, Identify | Walk and Fly only. Objects within 12 m. Moving closes Explain. Speaker button reads aloud; the choice is remembered. |
 | Tilt look | Drag sideways to re-align |
 | Real walk | Drag to rotate, joystick to slide the model onto the site. No gravity or collision. |
 | Photo | 14–85 mm lenses, six ratios, portrait/landscape, Level, 2400 px long side |
@@ -56,7 +61,9 @@ IFC is Z-up, the renderer is Y-up: IFC `(x, y, z)` is renderer `(x, z, -y)`. Dis
 | Where | Values |
 |---|---|
 | `ifc-utils.ts` | `SPEEDS`, `LOOK_SENS`, `PINCH_GAIN`, `DRAWING_FLIP`, `DEBUG` (set `false` in production) |
-| `walk.ts` | `EYE`, `RADIUS`, `STEP`, `JUMP_HEIGHT`, `WALK_SPEED` |
+| `walk.ts` | `WALK_SPEED`, `STEP_HEIGHT`, `AIR_CONTROL`, `THROUGH_REACH`, `THROUGH_MAX`, `CLIMB`, `DIVE_SPEED` |
+| `explain.ts` | `MAX_LABELS`, `MAX_PER_KIND`, `REACH`, `STEP_MS` |
+| `voice.ts` | `PREFER_ONLINE`, `RATE`, `PITCH` |
 | `arwalk.ts` | `EYE` (keep equal to `walk.ts`), `NUDGE` |
 | `capture.ts` | `LENSES`, `ASPECTS`, `LONG_SIDE` |
 | `useIfcViewer.ts` | `passable` list, default layers and speed |

@@ -18,10 +18,12 @@ import { closestSegmentTriangle } from './walkGeometry';
 export const WALK_RADIUS = 0.3;
 export const WALK_STAND_HEIGHT = 1.75;
 export const WALK_CROUCH_HEIGHT = 1.2;
+/** Modelflick: tucked body for squeezing through low gaps (at least twice WALK_RADIUS). */
+export const WALK_TUCK_HEIGHT = 0.9;
 export const WALK_STAND_EYE = 1.62;
 export const WALK_CROUCH_EYE = 1.07;
 const GRAVITY = 12;
-const JUMP_SPEED = 4.6;
+export const JUMP_SPEED = 4.6;
 /** Longest sub-move before depenetration, so a fast fall cannot tunnel a slab. */
 const SUBSTEP = 0.08;
 /** Contacts whose normal's up component exceeds this are floor (about 45°). */
@@ -59,6 +61,8 @@ export class WalkCharacter {
   velX = 0; velY = 0; velZ = 0;
   grounded = false;
   crouching = false;
+  /** Modelflick: hold the tucked pose; on release it stands up as soon as there is room. */
+  tucked = false;
   height = WALK_STAND_HEIGHT;
   stepHeight = DEFAULT_STEP_HEIGHT;
   /** The infinite ground plane that catches a fall off the model. */
@@ -165,7 +169,10 @@ export class WalkCharacter {
   }
 
   private updateCrouch(crouch: boolean): void {
-    if (crouch) {
+    if (this.tucked) {
+      this.crouching = true;
+      this.height = WALK_TUCK_HEIGHT;
+    } else if (crouch) {
       this.crouching = true;
       this.height = WALK_CROUCH_HEIGHT;
     } else if (this.crouching && !this.overlaps(this.feetX, this.feetY, this.feetZ, WALK_STAND_HEIGHT)) {
