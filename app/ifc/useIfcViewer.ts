@@ -13,7 +13,8 @@ import { createMotion } from "./motion";
 import { createArWalk } from "./arwalk";
 import { createCapture } from "./capture";
 import { createDrawingView } from "./drawing";
-import { readSite, sunLighting } from "./sun";
+import { distance, mapToLatLon, readSite, sunLighting } from "./sun";
+import { createHeatmap } from "./heat";
 import { useSun } from "./useSun";
 import { readModel, select } from "./drawing";
 import {
@@ -357,12 +358,6 @@ export function useIfcViewer(file: File) {
         }
       })();
 
-      // Location and true north for the sun.
-      getText()
-        .then((text) => {
-          if (!signal.aborted) setIfcSite(readSite(text));
-        })
-        .catch((e) => console.warn("could not read the site location", e));
 
       // ---- Bonsai drawings ----
       const drawingProps = (id: number) =>
@@ -398,6 +393,55 @@ export function useIfcViewer(file: File) {
       const modelBox = () => asBox(scene.getBounds());
       const b0 = modelBox();
       const radius = b0 ? Math.max(len(sub(b0.max, b0.min)) / 2, 1) : 10;
+
+      // Middle of the building in IFC model metres (Z up): median of the main building parts,
+      // so a large terrain or site surface doesn't pull it away. Falls back to the model box.
+      const buildingCentre = (): { x: number; y: number } | null => {
+        const T = ["WALL", "WALLSTANDARDCASE", "SLAB", "ROOF", "COLUMN", "BEAM", "DOOR", "WINDOW", "STAIR"];
+        const ids = idsOfTypes(store, T.flatMap((t) => [`IFC${t}`, `Ifc${t[0]}${t.slice(1).toLowerCase()}`]));
+        const xs: number[] = [];
+        const zs: number[] = [];
+        for (const id of ids) {
+          const b = asBox(scene.getEntityBoundingBox(id));
+          if (!b) continue;
+          xs.push((b.min.x + b.max.x) / 2);
+          zs.push((b.min.z + b.max.z) / 2);
+        }
+        const mid = (a: number[]) => a.sort((p, q) => p - q)[a.length >> 1];
+        let sx: number, sz: number;
+        if (xs.length) {
+          sx = mid(xs);
+          sz = mid(zs);
+        } else if (b0) {
+          sx = (b0.min.x + b0.max.x) / 2;
+          sz = (b0.min.z + b0.max.z) / 2;
+        } else return null;
+        // Renderer (Y up, origin-shifted) → IFC model: x = x + shift, y = -z + shift.
+        return { x: sx + shift.x, y: -sz + shift.y };
+      };
+
+      // Location and true north for the sun. With map georeferencing (IfcMapConversion), use
+      // where the building really is: IfcSite lat/lon often describes the model origin, which
+      // can be hundreds of metres away. Without it, the IfcSite lat/lon as before.
+      getText()
+        .then((text) => {
+          if (signal.aborted) return;
+          const site = readSite(text);
+          const c = site.geo ? buildingCentre() : null;
+          let at = site.geo && c ? mapToLatLon(site.geo, c.x, c.y) : null;
+          // Guard against odd units/CRS: ignore a result far (> 20 km) from the IfcSite lat/lon.
+          if (at && site.lat !== undefined && site.lon !== undefined) {
+            const d = distance(at, { lat: site.lat, lon: site.lon });
+            if (d > 20000) at = null;
+            else if (DEBUG) console.log(`site: building is ${Math.round(d)} m from IfcSite lat/lon`);
+          }
+          if (at && !(Math.abs(at.lat) <= 90 && Math.abs(at.lon) <= 180)) at = null;
+          setIfcSite({
+            ...(at ? { lat: at.lat, lon: at.lon } : site.lat !== undefined ? { lat: site.lat, lon: site.lon } : {}),
+            ...(site.front !== undefined ? { front: site.front } : {}),
+          });
+        })
+        .catch((e) => console.warn("could not read the site location", e));
 
       // ---- Direct camera pose helpers ----
       const snap = () => ({
@@ -689,6 +733,7 @@ export function useIfcViewer(file: File) {
 
         () => b0,
       );
+      const heat = createHeatmap(renderer, canvas); // solar heat-map colours (Sun panel)
 
       // Explain and Identify look through these: they enclose or annotate real objects.
       const notObjects = [
@@ -790,6 +835,7 @@ export function useIfcViewer(file: File) {
         const cutPlane = sec.on && sec.mode === "plane";
         const cutBox = sec.on && sec.mode === "box";
         photo.update();
+        heat.update(sunRef.current, !sheet.active); // drawings keep their own colours
         renderer.render({
           selectedIds: explainIds ?? selectedIds,
           hiddenIds,
@@ -820,6 +866,7 @@ export function useIfcViewer(file: File) {
                 }
               : undefined,
           ...(sheet.active ? {} : sunLighting(sunRef.current, phone)), // drawings stay flat
+          ...(sheet.active ? {} : heat.options(sunRef.current)), // solar heat map lighting
           ...sheet.overrides(hiddenIds, isolatedIds), // must stay last
         });
         sheet.afterRender();

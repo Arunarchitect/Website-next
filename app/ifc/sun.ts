@@ -14,6 +14,7 @@ export const PLAY_STEP = 4; // minutes per tick while playing
 export const PLAY_TICK = 60; // milliseconds between ticks
 
 // ---------- State ----------
+export type HeatMode = "off" | "now" | "day"; // solar heat-map colours, see heat.ts
 export type SunState = {
   on: boolean;
   day: string; // YYYY-MM-DD
@@ -25,6 +26,8 @@ export type SunState = {
   strength: number; // direct sunlight, 1 = normal
   sky: boolean; // sky background and corner shading
   playing: boolean;
+  months: boolean; // while playing, step to the next month after each sunset
+  heat: HeatMode;
 };
 
 // Only these belong to the site; the rest is the current study.
@@ -51,8 +54,24 @@ export const sunDefault = (): SunState => ({
   strength: 1,
   sky: true,
   playing: false,
+  months: false,
+  heat: "off",
   ...siteDefault(),
 });
+
+// ---------- Months ----------
+export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// Same day of the month, n months later (31 Jan + 1 = 28/29 Feb).
+export function addMonths(day: string, n: number): string {
+  const [y, m, d] = day.split("-").map(Number);
+  const first = new Date(Date.UTC(y, m - 1 + n, 1));
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  return `${first.getUTCFullYear()}-${pad(first.getUTCMonth() + 1)}-${pad(Math.min(d, last))}`;
+}
+export const monthLabel = (day: string) => {
+  const [y, m] = day.split("-").map(Number);
+  return `${MONTHS[m - 1]} ${y}`;
+};
 
 // ---------- Sun position ----------
 export type SunPos = { altitude: number; azimuth: number }; // degrees; azimuth clockwise from true north
@@ -153,9 +172,84 @@ export function sunLighting(s: SunState, phone: boolean): Partial<RenderOptions>
 }
 
 // ---------- Site data in the IFC ----------
-// IfcSite latitude and longitude, and true north from the model context (or the map rotation).
-export function readSite(text: string): { lat?: number; lon?: number; front?: number } {
-  const out: { lat?: number; lon?: number; front?: number } = {};
+// Map georeferencing (IfcMapConversion to a UTM IfcProjectedCRS): model metres → map → lat/lon.
+export type Geo = {
+  e0: number; // Eastings of the model origin
+  n0: number; // Northings
+  xa: number; // map direction of the model +X (XAxisAbscissa, XAxisOrdinate)
+  xo: number;
+  k: number; // map metres per model metre (Scale ÷ length unit)
+  zone: number; // UTM zone
+  south: boolean;
+};
+
+// UTM (WGS84) → latitude/longitude, Krüger series; well under a metre of error.
+export function utmToLatLon(E: number, N: number, zone: number, south: boolean) {
+  const a = 6378137, f = 1 / 298.257223563, k0 = 0.9996;
+  const e2 = f * (2 - f), ep2 = e2 / (1 - e2);
+  const x = E - 500000, y = south ? N - 10000000 : N;
+  const mu = y / k0 / (a * (1 - e2 / 4 - (3 * e2 * e2) / 64 - (5 * e2 ** 3) / 256));
+  const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+  const p =
+    mu +
+    (1.5 * e1 - (27 * e1 ** 3) / 32) * Math.sin(2 * mu) +
+    ((21 * e1 * e1) / 16 - (55 * e1 ** 4) / 32) * Math.sin(4 * mu) +
+    ((151 * e1 ** 3) / 96) * Math.sin(6 * mu) +
+    ((1097 * e1 ** 4) / 512) * Math.sin(8 * mu);
+  const s = Math.sin(p), c = Math.cos(p), t = Math.tan(p);
+  const n1 = a / Math.sqrt(1 - e2 * s * s), t1 = t * t, c1 = ep2 * c * c;
+  const r1 = (a * (1 - e2)) / Math.pow(1 - e2 * s * s, 1.5);
+  const d = x / (n1 * k0);
+  const lat =
+    p -
+    ((n1 * t) / r1) *
+      ((d * d) / 2 -
+        ((5 + 3 * t1 + 10 * c1 - 4 * c1 * c1 - 9 * ep2) * d ** 4) / 24 +
+        ((61 + 90 * t1 + 298 * c1 + 45 * t1 * t1 - 252 * ep2 - 3 * c1 * c1) * d ** 6) / 720);
+  const lon =
+    (d -
+      ((1 + 2 * t1 + c1) * d ** 3) / 6 +
+      ((5 - 2 * c1 + 28 * t1 - 3 * c1 * c1 + 8 * ep2 + 24 * t1 * t1) * d ** 5) / 120) /
+    c;
+  return { lat: lat / RAD, lon: (zone - 1) * 6 - 177 + lon / RAD };
+}
+
+// Latitude/longitude of a point in IFC model coordinates (metres, Z up).
+export function mapToLatLon(g: Geo, x: number, y: number) {
+  const E = g.e0 + g.k * (g.xa * x - g.xo * y);
+  const N = g.n0 + g.k * (g.xo * x + g.xa * y);
+  return utmToLatLon(E, N, g.zone, g.south);
+}
+
+// Distance in metres between two lat/lon points (for sanity checks).
+export function distance(a: { lat: number; lon: number }, b: { lat: number; lon: number }) {
+  const dy = (a.lat - b.lat) * 111320;
+  const dx = (a.lon - b.lon) * 111320 * Math.cos(((a.lat + b.lat) / 2) * RAD);
+  return Math.hypot(dx, dy);
+}
+
+// UTM zone from the CRS: EPSG 326zz/327zz (WGS84), 258zz (ETRS89), 269zz (NAD83), or "UTM" + "43N".
+function utmZone(name: string, projection: string, zoneText: string): { zone: number; south: boolean } | null {
+  const epsg = /EPSG\s*:?\s*(\d{4,5})/i.exec(name)?.[1];
+  if (epsg) {
+    const n = Number(epsg);
+    if (n >= 32601 && n <= 32660) return { zone: n - 32600, south: false };
+    if (n >= 32701 && n <= 32760) return { zone: n - 32700, south: true };
+    if (n >= 25828 && n <= 25838) return { zone: n - 25800, south: false };
+    if (n >= 26901 && n <= 26923) return { zone: n - 26900, south: false };
+  }
+  if (/UTM/i.test(projection) || /UTM/i.test(name)) {
+    const m = /(\d{1,2})\s*([NS])?/i.exec(zoneText) ?? /zone\s*(\d{1,2})\s*([NS])?/i.exec(name);
+    if (m && Number(m[1]) >= 1 && Number(m[1]) <= 60)
+      return { zone: Number(m[1]), south: (m[2] ?? "N").toUpperCase() === "S" };
+  }
+  return null;
+}
+
+// IfcSite latitude and longitude, true north from the model context (or the map rotation),
+// and the map georeferencing when there is one.
+export function readSite(text: string): { lat?: number; lon?: number; front?: number; geo?: Geo } {
+  const out: { lat?: number; lon?: number; front?: number; geo?: Geo } = {};
   const args = (type: string) =>
     [...text.matchAll(new RegExp(`=\\s*${type}\\s*\\(([\\s\\S]*?)\\)\\s*;`, "gi"))].map((m) =>
       splitArgs(m[1]),
@@ -190,11 +284,58 @@ export function readSite(text: string): { lat?: number; lon?: number; front?: nu
     setNorth(x, y);
     break;
   }
-  if (out.front === undefined) {
-    const a = [...args("IFCMAPCONVERSION"), ...args("IFCMAPCONVERSIONSCALED")][0];
-    if (a && a[5] !== "$" && a[6] !== "$") setNorth(Number(a[6]), Number(a[5]));
+  const conv = [...args("IFCMAPCONVERSION"), ...args("IFCMAPCONVERSIONSCALED")][0];
+  if (out.front === undefined && conv && conv[5] !== "$" && conv[6] !== "$")
+    setNorth(Number(conv[6]), Number(conv[5]));
+
+  // Map georeferencing → Geo (UTM only; other projections fall back to the IfcSite lat/lon).
+  if (conv) {
+    const crsId = /^#(\d+)$/.exec(conv[1] ?? "")?.[1];
+    const crs = crsId && new RegExp(`#${crsId}\\s*=\\s*IFCPROJECTEDCRS\\s*\\(([\\s\\S]*?)\\)\\s*;`, "i").exec(text);
+    const c = crs ? splitArgs(crs[1]) : [];
+    const str = (v?: string) => (v ?? "").replace(/^'|'$/g, "");
+    const z = crs ? utmZone(str(c[0]), str(c[4]), str(c[5])) : null;
+    const num = (v: string | undefined, d: number) => {
+      const n = Number(v);
+      return v && v !== "$" && Number.isFinite(n) ? n : d;
+    };
+    const e0 = num(conv[2], NaN);
+    const n0 = num(conv[3], NaN);
+    if (z && Number.isFinite(e0) && Number.isFinite(n0)) {
+      let xa = num(conv[5], 1);
+      let xo = num(conv[6], 0);
+      const l = Math.hypot(xa, xo) || 1;
+      xa /= l;
+      xo /= l;
+      out.geo = { e0, n0, xa, xo, k: num(conv[7], 1) / lengthUnit(text), ...z };
+    }
   }
   return out;
+}
+
+// Metres per project length unit (model coordinates in the IFC are in this unit).
+function lengthUnit(text: string): number {
+  // The project's own unit assignment first: a file can hold other length units for other uses.
+  const proj = /=\s*IFCPROJECT\s*\(([\s\S]*?)\)\s*;/i.exec(text);
+  const ua = proj && /^#(\d+)$/.exec(splitArgs(proj[1])[8] ?? "")?.[1];
+  const list = ua && new RegExp(`#${ua}\\s*=\\s*IFCUNITASSIGNMENT\\s*\\(\\s*\\(([^)]*)\\)`, "i").exec(text);
+  for (const ref of list ? list[1].split(",") : []) {
+    const id = ref.trim().replace("#", "");
+    const line = new RegExp(`#${id}\\s*=\\s*(IFCSIUNIT|IFCCONVERSIONBASEDUNIT)\\s*\\(([^;]*)\\)\\s*;`, "i").exec(text);
+    if (!line || !/\.LENGTHUNIT\./i.test(line[2])) continue;
+    if (line[1].toUpperCase() === "IFCCONVERSIONBASEDUNIT")
+      return /'(INCH|IN)'/i.test(line[2]) ? 0.0254 : /'(FOOT|FEET|FT)'/i.test(line[2]) ? 0.3048 : 1;
+    const pre = /\.(MILLI|CENTI|DECI|KILO)\./i.exec(line[2])?.[1].toUpperCase();
+    return pre ? { MILLI: 0.001, CENTI: 0.01, DECI: 0.1, KILO: 1000 }[pre]! : 1;
+  }
+  const si = /IFCSIUNIT\s*\(\s*\*\s*,\s*\.LENGTHUNIT\.\s*,\s*(\$|\.\w+\.)\s*,\s*\.METRE\.\s*\)/i.exec(text);
+  if (si) {
+    const pre: Record<string, number> = { ".MILLI.": 0.001, ".CENTI.": 0.01, ".DECI.": 0.1, ".KILO.": 1000 };
+    return pre[si[1].toUpperCase()] ?? 1;
+  }
+  if (/IFCCONVERSIONBASEDUNIT\s*\([^;]*\.LENGTHUNIT\.\s*,\s*'(FOOT|FEET|FT)'/i.test(text)) return 0.3048;
+  if (/IFCCONVERSIONBASEDUNIT\s*\([^;]*\.LENGTHUNIT\.\s*,\s*'(INCH|IN)'/i.test(text)) return 0.0254;
+  return 1;
 }
 
 // ---------- Remembered per file, in this browser ----------
@@ -216,6 +357,72 @@ export function saveSite(file: string, site: Partial<SunSite> | null) {
   } catch {
     /* private mode: just not remembered */
   }
+}
+
+// ---------- Place name (OpenStreetMap Nominatim) ----------
+// Free, no key; their policy is max 1 request a second, so callers debounce and we cache.
+export type PlaceName = { name: string; area: string; full: string };
+const placeCache = new Map<string, PlaceName | null>();
+export async function placeName(
+  lat: number,
+  lon: number,
+  signal?: AbortSignal,
+): Promise<PlaceName | null> {
+  const k = `${lat.toFixed(4)},${lon.toFixed(4)}`;
+  if (placeCache.has(k)) return placeCache.get(k)!;
+  const url =
+    `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&addressdetails=1` +
+    `&accept-language=en&lat=${lat}&lon=${lon}`;
+  const res = await fetch(url, { signal, headers: { Accept: "application/json" } });
+  if (!res.ok) throw new Error(`Nominatim ${res.status}`);
+  const j = (await res.json()) as {
+    error?: string;
+    name?: string;
+    display_name?: string;
+    address?: Record<string, string>;
+  };
+  if (j.error || !j.address) {
+    placeCache.set(k, null);
+    return null;
+  }
+  const a = j.address;
+  const name =
+    a.suburb || a.village || a.town || a.city || a.hamlet || a.municipality || a.county || j.name || "";
+  const area = [a.city !== name ? a.city : "", a.state_district, a.state, a.country]
+    .filter((v, i, all) => v && v !== name && all.indexOf(v) === i)
+    .join(", ");
+  const out = { name: name || area, area: name ? area : "", full: j.display_name ?? "" };
+  placeCache.set(k, out);
+  return out;
+}
+
+// ---------- OSM map tiles (Web Mercator) ----------
+// World pixel position at zoom z, 256 px tiles.
+export function lonLatToPx(lon: number, lat: number, z: number): [number, number] {
+  const n = 256 * 2 ** z;
+  const s = Math.sin(clamp(lat, -85.05, 85.05) * RAD);
+  return [((lon + 180) / 360) * n, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n];
+}
+export function pxToLonLat(x: number, y: number, z: number): { lat: number; lon: number } {
+  const n = 256 * 2 ** z;
+  const lon = (x / n) * 360 - 180;
+  const lat = Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) / RAD;
+  return { lat, lon: wrap(lon + 180) - 180 };
+}
+
+// Sun path over one day as plan points: azimuth around, altitude inward (horizon = r, zenith = 0).
+export function sunPathPlan(
+  s: Pick<SunState, "day" | "utc" | "lat" | "lon">,
+  r: number,
+): [number, number][] {
+  const pts: [number, number][] = [];
+  for (let m = 0; m <= 1440; m += 10) {
+    const p = sunPosition({ ...s, minutes: m });
+    if (p.altitude < 0) continue;
+    const d = ((90 - p.altitude) / 90) * r;
+    pts.push([d * Math.sin(p.azimuth * RAD), -d * Math.cos(p.azimuth * RAD)]);
+  }
+  return pts;
 }
 
 // "9.9312, 76.2673", as copied from Google Maps.

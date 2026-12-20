@@ -155,6 +155,52 @@
 .ifc-sun-site summary small { color: #fcd34d; font-size: 12px; }
 .ifc-sun-site label { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; font-size: 12px; color: #c8c8d8; }
 .ifc-sun-site input[type="range"] { accent-color: #818cf8; height: 28px; }
+.ifc-sun-month { display: flex; align-items: center; gap: 6px; }
+.ifc-sun-month > .ifc-act:not(.ifc-sun-months) { flex: 0 0 36px; font-size: 18px; line-height: 1; }
+.ifc-sun-month-label { min-width: 74px; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ifc-sun-months { margin-left: auto; font-size: 12px; }
+.ifc-sun-source { font-size: 11px; color: #aaa; margin: 4px 0 2px; }
+.ifc-sun-where { color: #c8c8d8; font-weight: 400; }
+.ifc-sun-place { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 6px 0; font-size: 13px; }
+.ifc-sun-place span { color: #aaa; font-size: 12px; }
+.ifc-sun-links { margin-left: auto; display: flex; gap: 10px; }
+.ifc-sun-place a { color: #a5b4fc; font-size: 12px; text-decoration: none; }
+.ifc-sun-place a:hover { text-decoration: underline; }
+.ifc-sun-heat { display: flex; flex-direction: column; gap: 6px; }
+.ifc-sun-heat-title { font-size: 13px; }
+.ifc-sun-heat .ifc-sec-tabs .ifc-act { flex: 1; }
+.ifc-sun-heat-bar { height: 10px; border-radius: 5px; }
+.ifc-sun-heat-scale { display: flex; justify-content: space-between; font-size: 11px; color: #c8c8d8; font-variant-numeric: tabular-nums; }
+.ifc-sun-heat small { font-size: 11px; line-height: 1.35; }
+.ifc-sun-map { margin: 6px 0 4px; }
+.ifc-sun-map-box { position: relative; overflow: hidden; border-radius: 10px; background: #1b1b22; cursor: crosshair; user-select: none; }
+.ifc-sun-map-box img { position: absolute; width: 256px; height: 256px; max-width: none; filter: saturate(0.6) brightness(0.85); pointer-events: none; }
+.ifc-sun-map-box svg { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.ifc-sun-map-box .ring { fill: rgba(0, 0, 0, 0.12); stroke: rgba(255, 255, 255, 0.7); stroke-width: 1; }
+.ifc-sun-map-box .ring.faint { fill: none; stroke-dasharray: 2 4; stroke-opacity: 0.6; }
+.ifc-sun-map-box .path { fill: none; stroke-width: 2; stroke-linecap: round; }
+.ifc-sun-map-box .path.today { stroke: #fbbf24; stroke-width: 3; }
+.ifc-sun-map-box .path.june { stroke: #f87171; stroke-dasharray: 4 3; }
+.ifc-sun-map-box .path.dec { stroke: #60a5fa; stroke-dasharray: 4 3; }
+.ifc-sun-map-box line { stroke-width: 2; }
+.ifc-sun-map-box .rise { stroke: #fb923c; }
+.ifc-sun-map-box .set { stroke: #c084fc; }
+.ifc-sun-map-box .now { stroke: #fde68a; stroke-dasharray: 3 3; }
+.ifc-sun-map-box .front { stroke: #818cf8; stroke-width: 3; }
+.ifc-sun-map-box .sun { fill: #fde047; stroke: #92400e; stroke-width: 1.5; }
+.ifc-sun-map-box .site { fill: #ef4444; stroke: #fff; stroke-width: 1.5; }
+.ifc-sun-map-box .north { fill: #fff; font-size: 11px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: #000; stroke-width: 3px; }
+.ifc-sun-map-zoom { position: absolute; top: 6px; right: 6px; display: flex; flex-direction: column; gap: 4px; }
+.ifc-sun-map-zoom .ifc-act { width: 28px; height: 28px; padding: 0; }
+.ifc-sun-map-attr { position: absolute; right: 0; bottom: 0; padding: 1px 5px; font-size: 10px; color: #333; background: rgba(255, 255, 255, 0.75); text-decoration: none; }
+.ifc-sun-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; font-size: 11px; color: #c8c8d8; }
+.ifc-sun-legend span::before { content: ""; display: inline-block; width: 12px; height: 3px; margin-right: 4px; vertical-align: middle; border-radius: 2px; background: currentColor; }
+.ifc-sun-legend .today::before { background: #fbbf24; }
+.ifc-sun-legend .june::before { background: #f87171; }
+.ifc-sun-legend .dec::before { background: #60a5fa; }
+.ifc-sun-legend .rise::before { background: #fb923c; }
+.ifc-sun-legend .set::before { background: #c084fc; }
+.ifc-sun-legend .front::before { background: #818cf8; }
 
 /* two-handle range */
 .ifc-dual { position: relative; flex: 1; height: 30px; }
@@ -196,3 +242,10 @@
 .ifc-cross { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.5), inset 0 0 0 1px rgba(0,0,0,.5); }
 @keyframes ifc-lbl-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .ifc-lbl { animation: none; } }
+
+/* Sun panel on touch screens: bigger targets */
+@media (pointer: coarse) {
+  .ifc-sun-map-zoom .ifc-act { width: 40px; height: 40px; font-size: 18px; }
+  .ifc-sun-month > .ifc-act:not(.ifc-sun-months) { flex-basis: 44px; min-height: 40px; }
+  .ifc-sun-place a { padding: 6px 0; }
+}

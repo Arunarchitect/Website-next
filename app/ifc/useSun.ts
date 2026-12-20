@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  addMonths,
   loadSite,
   PLAY_STEP,
   PLAY_TICK,
@@ -57,7 +58,7 @@ export function useSun(fileName: string) {
     resolve();
   }, [fileName, resolve]);
 
-  // Play: run from sunrise to sunset, then start again.
+  // Play: run from sunrise to sunset, then start again (on the next month, if "months" is on).
   const { on, playing } = sun;
   useEffect(() => {
     if (!on || !playing) return;
@@ -65,7 +66,13 @@ export function useSun(fileName: string) {
       const s = sunRef.current;
       const t = sunTimes(s) ?? { rise: 0, set: 1439 };
       const next = s.minutes + PLAY_STEP;
-      put({ minutes: next > t.set || next < t.rise ? Math.ceil(t.rise) : next });
+      if (next <= t.set && next >= t.rise) return put({ minutes: next });
+      if (next > t.set && s.months) {
+        const day = addMonths(s.day, 1);
+        const nt = sunTimes({ ...s, day }) ?? { rise: 0, set: 1439 };
+        return put({ day, minutes: Math.ceil(nt.rise) });
+      }
+      put({ minutes: Math.ceil(t.rise) });
     }, PLAY_TICK);
     return () => clearInterval(timer);
   }, [on, playing, put]);
