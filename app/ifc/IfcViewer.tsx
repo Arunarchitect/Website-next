@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { PointerEvent as RPointerEvent } from "react";
 import { useIfcViewer } from "./useIfcViewer";
 import SunPanel from "./SunPanel";
+import StatsPanel from "./StatsPanel";
+import type { Api } from "./ifc-utils";
 import {
   BOX_AXES,
   KIND_ORDER,
@@ -118,9 +120,26 @@ function DualRange({
   );
 }
 
-export default function IfcViewer({ file }: { file: File }) {
+export default function IfcViewer({
+  file,
+  compact = false,
+  onApi,
+}: {
+  file: File;
+  compact?: boolean; // embedded (dashboard): model and zoom rail only
+  onApi?: (api: Api | null) => void;
+}) {
   const v = useIfcViewer(file);
   const { apiRef, selection, panel, mode, section } = v;
+  // Space stats callbacks: stable, so the panel does not reload or re-colour on every render.
+  const loadStats = useCallback(async () => (await apiRef.current?.stats()) ?? null, [apiRef]);
+  const showStatsIds = useCallback((ids: number[], iso: boolean) => apiRef.current?.showIds(ids, iso), [apiRef]);
+  const zoneColors = useCallback(
+    (m: Map<number, [number, number, number, number]> | null) => apiRef.current?.zoneColors(m),
+    [apiRef],
+  );
+  const showAll = useCallback(() => apiRef.current?.showAll(), [apiRef]);
+  const isolate3d = useCallback((ids: number[] | null) => apiRef.current?.isolate3d(ids), [apiRef]);
 
   // UI-only state
   const [drawingQuery, setDrawingQuery] = useState("");
@@ -135,6 +154,12 @@ export default function IfcViewer({ file }: { file: File }) {
     setQuery((q) => (q.trim() ? `${q.trim()}, ${t}` : t));
 
   const ready = !v.progress && !v.error;
+  // Hand the viewer API to a host page (the dashboard) once the model is ready.
+  useEffect(() => {
+    if (!onApi) return;
+    onApi(ready ? apiRef.current : null);
+    return () => onApi(null);
+  }, [ready, onApi, apiRef]);
   const walkingish = mode === "walk" || mode === "fly";
   const ex = v.explain;
   const hasHidden = v.hiddenInfo.hidden > 0 || v.hiddenInfo.isolated;
@@ -180,7 +205,7 @@ export default function IfcViewer({ file }: { file: File }) {
   return (
         <div
       ref={wrapRef}
-      className={`ifc-canvas-wrap ${full ? "ifc-full" : ""}`}
+      className={`ifc-canvas-wrap ${full ? "ifc-full" : ""} ${compact ? "ifc-compact" : ""}`}
     >
       <div ref={v.hostRef} className="ifc-canvas-host" />
 
@@ -296,6 +321,14 @@ export default function IfcViewer({ file }: { file: File }) {
             >
               <span className="g">☀</span>
               <span className="t">Sun</span>
+            </button>
+            <button
+              className={`ifc-round ifc-glass ${panel === "stats" ? "on" : ""}`}
+              onClick={() => v.togglePanel("stats")}
+              aria-label="Space stats"
+            >
+              <span className="g">▦</span>
+              <span className="t">Stats</span>
             </button>
             {v.drawingList.length > 0 && (
               <button
@@ -690,6 +723,18 @@ export default function IfcViewer({ file }: { file: File }) {
               onSite={v.updateSite}
               onReset={v.resetSite}
               onFront={() => apiRef.current?.view("front")}
+              onClose={() => v.setPanel(null)}
+            />
+          )}
+
+          {panel === "stats" && (
+            <StatsPanel
+              file={file}
+              load={loadStats}
+              onShow={showStatsIds}
+              onShowAll={showAll}
+              onColors={zoneColors}
+              onIsolate={isolate3d}
               onClose={() => v.setPanel(null)}
             />
           )}

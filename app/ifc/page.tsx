@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { ifcEndpoints } from "./loadModel";
+import { setPendingFile } from "./fileStore";
 import "./ifc.css";
 import "./ifc-mobile.css";
 
@@ -125,6 +126,15 @@ function IfcPageInner() {
               Sample model
             </button>
           </>
+        )}
+        {file && (
+          <Link
+            className="ifc-btn"
+            href={`/ifc/dashboard${model ? `?model=${model}` : guest ? `?guest=${guest}` : ""}`}
+            onClick={() => setPendingFile(file)}
+          >
+            Space dashboard
+          </Link>
         )}
         {file && <span className="ifc-meta">{file.name} · {(file.size / 1048576).toFixed(1)} MB</span>}
         {error && <span className="ifc-error">{error}</span>}

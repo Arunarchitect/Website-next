@@ -152,11 +152,39 @@ export interface Bill {
   issue_date?: string | null;
   currency?: string;
   payments?: BillPayment[];
+  organisation?: number;
+  source?: string; // generated | uploaded
+  project_name?: string;
+  stage_name?: string;
+  bill_date?: string;
+  // signature
+  signatory?: number | null;
+  signatory_name?: string;
+  is_signed?: boolean;
+  signer_name?: string;
+  signed_at?: string | null;
+  can_sign?: boolean;
+  can_unsign?: boolean;
+  can_manage?: boolean;
+}
+export interface Signatory {
+  id: number;
+  name: string;
+  email: string;
+  has_signature: boolean;
+}
+export interface MySignature {
+  has_signature: boolean;
+  kind: "svg" | "png" | null;
+  data_uri: string | null;
+  has_transparency: boolean | null;
+  updated_at: string | null;
 }
 export interface BillTemplate {
   id: number;
   name: string;
   is_active?: boolean;
+  has_signature_box?: boolean;
 }
 export interface Member {
   id: number;
@@ -243,8 +271,56 @@ export const updatePayment = (
     method: "PATCH",
     body: JSON.stringify(body),
   });
+export const renameBill = (id: number, bill_number: string) =>
+  call<Bill>(`/api/feecalc/bills/${id}/`, {
+    method: "PATCH",
+    body: JSON.stringify({ bill_number }),
+  });
+export const regenerateBill = (id: number) =>
+  call<Bill>(`/api/feecalc/bills/${id}/regenerate/`, { method: "POST" });
+/** object URL of the bill PDF for an inline preview — revoke it when done */
+export const billPdfUrl = async (id: number) =>
+  URL.createObjectURL(await blob(`/api/feecalc/bills/${id}/download/?inline=1`));
 export const downloadBill = (id: number, name: string) =>
   openBlob(`/api/feecalc/bills/${id}/download/`, `${name}.pdf`);
+// ── Signatures ─────────────────────────────────────────────────────────────
+export const signBill = (id: number) =>
+  call<Bill>(`/api/feecalc/bills/${id}/sign/`, { method: "POST" });
+export const unsignBill = (id: number) =>
+  call<Bill>(`/api/feecalc/bills/${id}/unsign/`, { method: "POST" });
+export const setSignatory = (id: number, user: number | null) =>
+  call<Bill>(`/api/feecalc/bills/${id}/signatory/`, {
+    method: "POST",
+    body: JSON.stringify({ user }),
+  });
+export const fetchToSign = () =>
+  call<Bill[] | { results: Bill[] }>(`/api/feecalc/bills/to-sign/`).then(list);
+
+const signatoryCache = new Map<number, Promise<Signatory[]>>();
+export function fetchSignatories(orgId: number, fresh = false) {
+  if (fresh || !signatoryCache.has(orgId)) {
+    const p = call<Signatory[]>(
+      `/api/feecalc/bills/signatories/?organisation=${orgId}`,
+    );
+    p.catch(() => signatoryCache.delete(orgId));
+    signatoryCache.set(orgId, p);
+  }
+  return signatoryCache.get(orgId)!;
+}
+
+export const fetchMySignature = () => call<MySignature>(`/api/signature/me/`);
+export const uploadMySignature = (file: File) => {
+  const fd = new FormData();
+  fd.append("file", file);
+  return call<MySignature>(
+    `/api/signature/me/`,
+    { method: "PUT", body: fd },
+    false,
+  );
+};
+export const deleteMySignature = () =>
+  call<void>(`/api/signature/me/`, { method: "DELETE" });
+
 export const fetchMyBills = () =>
   call<MyBill[] | { results: MyBill[] }>(`/api/feecalc/my-bills/`).then(list);
 
@@ -268,6 +344,17 @@ export const setTemplateActive = (id: number, is_active: boolean) =>
   });
 export const deleteTemplate = (id: number) =>
   call<void>(`/api/feecalc/bill-templates/${id}/`, { method: "DELETE" });
+export const downloadTemplateSvg = (id: number, name: string) =>
+  openBlob(`/api/feecalc/bill-templates/${id}/source/`, `${name.replace(/[^A-Za-z0-9_-]/g, "_") || "template"}.svg`);
+export const replaceTemplateSvg = (id: number, file: File) => {
+  const fd = new FormData();
+  fd.append("svg_file", file);
+  return call<BillTemplate>(
+    `/api/feecalc/bill-templates/${id}/`,
+    { method: "PATCH", body: fd },
+    false,
+  );
+};
 export const previewTemplate = (id: number) =>
   openBlob(`/api/feecalc/bill-templates/${id}/preview/`);
 export const fetchTokens = () =>

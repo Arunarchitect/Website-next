@@ -1,6 +1,6 @@
 "use client";
 // app/bills/TemplatesTab.tsx — upload / preview / activate / delete SVG bill templates
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "./billsApi";
 import { C } from "../feecalc/feeCalcTypes";
 import { Btn, Busy, Card, Field, ListSkeleton, Msg, Skeleton, errText, input } from "./ui";
@@ -22,6 +22,23 @@ export default function TemplatesTab({ orgId }: { orgId: number }) {
   const [busy, setBusy] = useState<string | null>(null); // label of the running action
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+  const [replaceFor, setReplaceFor] = useState<api.BillTemplate | null>(null);
+  const replaceInput = useRef<HTMLInputElement>(null);
+
+  function pickReplacement(t: api.BillTemplate) {
+    setReplaceFor(t);
+    if (replaceInput.current) { replaceInput.current.value = ""; replaceInput.current.click(); }
+  }
+  async function onReplacement(f: File | undefined) {
+    const t = replaceFor;
+    if (!f || !t) return;
+    await act(async () => {
+      const res = await api.replaceTemplateSvg(t.id, f);
+      setOk(res.has_signature_box === false
+        ? `"${t.name}" updated — but it still has no element with id="signature".`
+        : `"${t.name}" updated. Bills using it pick up the change when they are signed or regenerated.`);
+    }, "Replacing SVG…");
+  }
 
   const load = useCallback(() => {
     return api.fetchTemplates(orgId).then(setItems).catch((e) => setErr(errText(e))).finally(() => setLoading(false));
@@ -75,6 +92,9 @@ export default function TemplatesTab({ orgId }: { orgId: number }) {
           {ok && <div style={{ marginTop: 10 }}><Msg kind="ok">{ok}</Msg></div>}
         </Card>
 
+        <input ref={replaceInput} type="file" accept=".svg,image/svg+xml" aria-label="Replacement SVG"
+          style={{ display: "none" }} onChange={(e) => onReplacement(e.target.files?.[0])} />
+
         <Card title="Your templates">
           {loading && <ListSkeleton rows={2} />}
           {!loading && items.length === 0 && <div style={{ fontSize: 13, color: C.t4 }}>No templates yet. Upload an SVG based on sample_bill_template.svg.</div>}
@@ -85,7 +105,20 @@ export default function TemplatesTab({ orgId }: { orgId: number }) {
                 <span style={{ marginLeft: 8, fontSize: 12, fontWeight: 400, color: C.t4 }}>
                   {t.is_active ? "Active" : "Inactive"}
                 </span>
+                {t.has_signature_box === false && (
+                  <span title='Add a rectangle with id="signature" to enable signing'
+                    style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, color: C.amber, background: C.amberBg, borderRadius: 5, padding: "2px 7px" }}>
+                    no signature box
+                  </span>
+                )}
+                {t.has_signature_box && (
+                  <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, color: C.green, background: C.greenBg, borderRadius: 5, padding: "2px 7px" }}>
+                    signature box ✓
+                  </span>
+                )}
               </span>
+              <Btn disabled={!!busy} onClick={() => act(() => api.downloadTemplateSvg(t.id, t.name), "Downloading…", undefined, false)}>Download SVG</Btn>
+              <Btn disabled={!!busy} onClick={() => pickReplacement(t)}>Replace SVG</Btn>
               <Btn disabled={!!busy} onClick={() => act(() => setActive(t.id, !t.is_active), t.is_active ? "Deactivating…" : "Activating…")}>
                 {t.is_active ? "Deactivate" : "Activate"}
               </Btn>
@@ -109,6 +142,12 @@ export default function TemplatesTab({ orgId }: { orgId: number }) {
           )}
           <div style={{ fontSize: 12, color: C.t4, marginTop: 10 }}>
             SVG text doesn&apos;t wrap, so keep values short. Convert Malayalam or other complex-script text to paths.
+          </div>
+          <div style={{ fontSize: 12.5, color: C.t3, marginTop: 10, background: C.surface, border: `1px solid ${C.border}`, borderRadius: 8, padding: "9px 12px" }}>
+            <strong style={{ color: C.t1 }}>Signature box:</strong> draw a rectangle where the sign goes (just above the
+            signature line) and set its id to <code>signature</code> — in Inkscape: Object → Object Properties → ID.
+            When a bill is signed, the signer&apos;s SVG/PNG is fitted into that box; unsigned bills don&apos;t show it.
+            Preview PDF shows the box so you can check its position.
           </div>
         </Card>
       </div>

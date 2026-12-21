@@ -88,9 +88,14 @@ export default function BillsHub() {
           <h1 style={{ fontSize: 22, fontWeight: 700, color: C.t1, margin: 0 }}>
             Billing{orgName ? ` — ${orgName}` : ""}
           </h1>
-          <Link href="/feecalc/create" style={{ fontSize: 13, color: C.t3 }}>
-            Proposals (fee quotes)
-          </Link>
+          <div style={{ display: "flex", gap: 14 }}>
+            <Link href="/bills/sign" style={{ fontSize: 13, color: C.amber, fontWeight: 600 }}>
+              My signature &amp; signing
+            </Link>
+            <Link href="/feecalc/create" style={{ fontSize: 13, color: C.t3 }}>
+              Proposals (fee quotes)
+            </Link>
+          </div>
         </div>
 
         {err && <Msg>{err}</Msg>}

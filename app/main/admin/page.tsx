@@ -264,6 +264,10 @@ export default function MainAdminPage() {
             <i className="ti ti-cube" aria-hidden="true" />
             <span>BIM models</span>
           </Link>
+          <Link href="/bills" className="admin-nav-link">
+            <i className="ti ti-file-invoice" aria-hidden="true" />
+            <span>Bills</span>
+          </Link>
         </nav>
       </header>
 

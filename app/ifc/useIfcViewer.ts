@@ -17,6 +17,7 @@ import { distance, mapToLatLon, readSite, sunLighting } from "./sun";
 import { createHeatmap } from "./heat";
 import { useSun } from "./useSun";
 import { readModel, select } from "./drawing";
+import { HIGHLIGHT, readStats } from "./stats";
 import {
   add,
   asBox,
@@ -93,7 +94,7 @@ export function useIfcViewer(file: File) {
     openings: false,
     spaces: false,
     types: false,
-    demolished: true,
+    demolished: false,
   });
   const [counts, setCounts] = useState<Record<LayerKey, number>>({
     openings: 0,
@@ -239,7 +240,7 @@ export function useIfcViewer(file: File) {
         openings: false,
         spaces: false,
         types: false,
-        demolished: true,
+        demolished: false, // demolished elements hidden by default
       };
       if (DEBUG) {
         console.log("layer ids:", {
@@ -734,6 +735,47 @@ export function useIfcViewer(file: File) {
         () => b0,
       );
       const heat = createHeatmap(renderer, canvas); // solar heat-map colours (Sun panel)
+      // Space stats: colour spaces by zone. The heat map and drawings take priority.
+      type ZoneScene = {
+        setColorOverrides?: (m: Map<number, [number, number, number, number]>, d: unknown, p: unknown) => void;
+        clearColorOverrides?: () => void;
+      };
+      type Rgba = [number, number, number, number];
+      let zoneBase: Map<number, Rgba> | null = null; // colour by zone
+      let hiIds: Set<number> | null = null; // spaces picked in the stats, drawn in the highlight colour
+      let zoneWant: Map<number, Rgba> | null = null;
+      const recompose = () => {
+        if (!zoneBase && !hiIds) {
+          zoneWant = null;
+          return;
+        }
+        const m = new Map<number, Rgba>(zoneBase ?? []);
+        hiIds?.forEach((id) => m.set(id, HIGHLIGHT));
+        zoneWant = m;
+      };
+      let zoneShown: Map<number, [number, number, number, number]> | null = null;
+      const syncZones = () => {
+        if (heat.on) {
+          zoneShown = null; // the heat map owns the colours now; re-apply when it turns off
+          return;
+        }
+        const want = sheet.active ? null : zoneWant;
+        if (want === zoneShown) return;
+        const sc = scene as unknown as ZoneScene;
+        if (want) {
+          const device = renderer.getGPUDevice();
+          const pipeline = renderer.getPipeline();
+          if (!device || !pipeline || !sc.setColorOverrides) return; // try next frame
+          sc.setColorOverrides(want, device, pipeline);
+        } else sc.clearColorOverrides?.();
+        zoneShown = want;
+      };
+      const showSpacesLayer = () => {
+        if (layerShow.spaces) return;
+        layerShow.spaces = true;
+        setLayers((l) => ({ ...l, spaces: true }));
+        rebuildHidden();
+      };
 
       // Explain and Identify look through these: they enclose or annotate real objects.
       const notObjects = [
@@ -836,6 +878,7 @@ export function useIfcViewer(file: File) {
         const cutBox = sec.on && sec.mode === "box";
         photo.update();
         heat.update(sunRef.current, !sheet.active); // drawings keep their own colours
+        syncZones();
         renderer.render({
           selectedIds: explainIds ?? selectedIds,
           hiddenIds,
@@ -867,6 +910,7 @@ export function useIfcViewer(file: File) {
               : undefined,
           ...(sheet.active ? {} : sunLighting(sunRef.current, phone)), // drawings stay flat
           ...(sheet.active ? {} : heat.options(sunRef.current)), // solar heat map lighting
+          ...(zoneShown && !heat.on ? { emphasizeOverrides: true } : {}), // zone colours stand out
           ...sheet.overrides(hiddenIds, isolatedIds), // must stay last
         });
         sheet.afterRender();
@@ -887,6 +931,10 @@ export function useIfcViewer(file: File) {
       hintTimer = setTimeout(() => setHint(false), 8000);
 
       const clearSelection = () => {
+        if (hiIds) {
+          hiIds = null;
+          recompose();
+        }
         selectedIds.clear();
         currentId = null;
         currentBox = null;
@@ -1017,6 +1065,58 @@ export function useIfcViewer(file: File) {
           }
         },
         clear: clearSelection,
+        stats: async () => {
+          searchModel ??= readModel(await getText());
+          if (signal.aborted) return null;
+          return readStats(searchModel, (id) => asBox(scene.getEntityBoundingBox(id)), layerIds.demolished);
+        },
+        showIds: (ids, isolate) =>
+          safe("Show spaces", () => {
+            const shown = ids.filter((id) => scene.getEntityBoundingBox(id));
+            if (shown.length === 0) return say("Nothing to show");
+            showSpacesLayer();
+            if (isolate) {
+              pushUndo();
+              isolatedIds = new Set(shown);
+              rebuildHidden();
+            }
+            selectedIds.clear();
+            shown.forEach((id) => selectedIds.add(id));
+            hiIds = new Set(shown);
+            recompose();
+            currentId = shown[0];
+            currentBox = unionBox(shown);
+            selPivot = currentBox ? centerOf(currentBox) : null;
+            setSelection({ id: shown[0], name: `${shown.length} space${shown.length > 1 ? "s" : ""}`, globalId: "", ifcType: "", psets: [] });
+            if (currentBox && !sheet.active) {
+              camera.setOrbitCenter(selPivot);
+              frameBox(currentBox, currentDir(), 2.2);
+            }
+          }),
+        isolate3d: (ids) =>
+          safe("Only these in 3D", () => {
+            if (!ids) {
+              if (isolatedIds) {
+                isolatedIds = null;
+                rebuildHidden();
+              }
+              return;
+            }
+            const shown = ids.filter((id) => scene.getEntityBoundingBox(id));
+            showSpacesLayer();
+            isolatedIds = new Set(shown); // empty set = nothing matches the filters
+            rebuildHidden();
+            const box = unionBox(shown);
+            if (box && !sheet.active) {
+              camera.setOrbitCenter(centerOf(box));
+              frameBox(box, currentDir(), 2.2);
+            }
+          }),
+        zoneColors: (m) => {
+          zoneBase = m && m.size ? m : null;
+          recompose();
+          if (zoneBase) showSpacesLayer();
+        },
         setLayer: (k, show) => {
           layerShow[k] = show;
           rebuildHidden();

@@ -24,6 +24,8 @@ import type {
   DetailTab,
 } from "@/app/new/projectdash/types";
 import styles from "@/app/new/projectdash/project.module.css";
+import ProjectQuantities from "@/components/project/ProjectQuantities";
+import ProjectProgress from "@/components/project/ProjectProgress";
 
 // ─── Badge ─────────────────────────────────────────────────────────────────
 
@@ -449,6 +451,12 @@ function OverviewTab({ project }: { project: ProjectDetail }) {
           </div>
         ))}
       </div>
+
+      <div className={styles.divider} />
+      <ProjectProgress projectId={project.id} title="Progress (% complete)" embedded />
+
+      <div className={styles.divider} />
+      <ProjectQuantities projectId={project.id} title="Area & quantities" embedded />
 
       {project.description && (
         <>

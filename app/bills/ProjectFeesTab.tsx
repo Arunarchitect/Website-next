@@ -20,6 +20,11 @@ import {
 } from "./ui";
 
 import CompareMethods from "./CompareMethods";
+import ProjectProgress from "@/components/project/ProjectProgress";
+import ProjectQuantities, {
+  QUANTITIES_CHANGED,
+  type ProjectQuantity,
+} from "@/components/project/ProjectQuantities";
 
 const n = (v: string | number | null | undefined) => Number(v ?? 0);
 const tidy = (m: string) => m.replace(/^\[['"]?/, "").replace(/['"]?\]$/, "");
@@ -65,6 +70,13 @@ export default function ProjectFeesTab({
   const [disc, setDisc] = useState("0");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null); // label of the running action
+  // the project's Area & quantities records; the quantity box follows them until edited
+  const [records, setRecords] = useState<ProjectQuantity[]>([]);
+  const [qtyTouched, setQtyTouched] = useState(false);
+  const editQty = (v: string) => {
+    setQty(v);
+    setQtyTouched(true);
+  };
 
   useEffect(() => {
     setProjectId("");
@@ -121,10 +133,94 @@ export default function ProjectFeesTab({
       setQty("");
       setDisc("0");
     }
+    setQtyTouched(false);
   }, [calc]);
+
+  const loadRecords = useCallback(() => {
+    if (!projectId) return setRecords([]);
+    bill
+      .call<{ quantities: ProjectQuantity[] }>(
+        `/api/v2/projectmoney/${projectId}/quantities/`,
+      )
+      .then((d) => setRecords(d.quantities ?? []))
+      .catch(() => setRecords([]));
+  }, [projectId]);
+  useEffect(() => {
+    loadRecords();
+    const on = () => loadRecords();
+    window.addEventListener(QUANTITIES_CHANGED, on);
+    return () => window.removeEventListener(QUANTITIES_CHANGED, on);
+  }, [loadRecords]);
 
   const tpl = tpls.find((t) => String(t.id) === tplId); // template currently selected in the form
   const savedTpl = tpls.find((t) => t.id === calc?.fee_template); // template saved on the fee
+
+  // what the project record says for the selected template's quantity
+  const primary = records.find((r) => r.is_primary) ?? records[0];
+  const valued =
+    records.find((r) => r.is_primary && r.total_project_value) ??
+    records.find((r) => r.total_project_value);
+  const recordQty =
+    tpl?.billing_type === "quantity_rate" && primary
+      ? String(Number(primary.quantity))
+      : tpl?.billing_type === "percentage" && valued?.total_project_value
+        ? String(Number(valued.total_project_value))
+        : "";
+  const recordLabel =
+    tpl?.billing_type === "quantity_rate" && primary
+      ? `${Number(primary.quantity).toLocaleString("en-IN")} ${primary.unit_type.symbol}`
+      : tpl?.billing_type === "percentage" && valued
+        ? money(valued.total_project_value, valued.currency)
+        : "";
+
+  // switching template changes what the box means → follow the record again
+  useEffect(() => {
+    setQtyTouched(false);
+  }, [tplId]);
+  // until you edit it, the box shows the project record
+  useEffect(() => {
+    if (!qtyTouched && recordQty) setQty(recordQty);
+  }, [recordQty, qtyTouched]);
+
+  const qtyHint = () => {
+    const box: React.CSSProperties = { fontSize: 11.5, marginTop: 4, lineHeight: 1.4, maxWidth: 260 };
+    const savedHere =
+      calc && tpl && calc.fee_template === tpl.id && Math.abs(n(calc.quantity) - n(qty)) > 0.0005;
+    const notSaved = savedHere ? (
+      <div style={{ color: C.t3 }}>
+        Not saved yet — the fee uses {n(calc!.quantity).toLocaleString("en-IN")}.
+      </div>
+    ) : null;
+    if (!tpl || tpl.billing_type === "hourly") return notSaved && <div style={box}>{notSaved}</div>;
+    if (!recordQty) {
+      return (
+        <div style={box}>
+          <div style={{ color: C.t4 }}>No project record — add it in Area &amp; quantities above.</div>
+          {notSaved}
+        </div>
+      );
+    }
+    const differs = Math.abs(n(qty) - n(recordQty)) > 0.0005;
+    return (
+      <div style={box}>
+        {differs ? (
+          <div style={{ color: C.amber }}>
+            Different from project record ({recordLabel}).{" "}
+            <button
+              type="button"
+              onClick={() => setQtyTouched(false)}
+              style={{ fontSize: 11.5, color: C.teal, background: "none", border: "none", textDecoration: "underline", cursor: "pointer", padding: 0 }}
+            >
+              Use record
+            </button>
+          </div>
+        ) : (
+          <div style={{ color: C.t4 }}>From Area &amp; quantities</div>
+        )}
+        {notSaved}
+      </div>
+    );
+  };
   const stages = sorted(tpl);
   const stagesOk =
     !!tpl &&
@@ -244,6 +340,9 @@ export default function ProjectFeesTab({
         </Card>
         {err && <Msg>{err}</Msg>}
 
+        {projectId && <ProjectQuantities projectId={Number(projectId)} title="Area & quantities" />}
+        {projectId && <ProjectProgress projectId={Number(projectId)} title="Progress (% complete)" />}
+
         {projectId && calc === undefined && !err && (
           <Card>
             <div
@@ -314,9 +413,10 @@ export default function ProjectFeesTab({
                       min="0"
                       step="any"
                       value={qty}
-                      onChange={(e) => setQty(e.target.value)}
+                      onChange={(e) => editQty(e.target.value)}
                       style={input}
                     />
+                    {qtyHint()}
                   </Field>
                   <Field label="Discount %" htmlFor="pf-disc">
                     <input
@@ -502,9 +602,10 @@ export default function ProjectFeesTab({
                         min="0"
                         step="any"
                         value={qty}
-                        onChange={(e) => setQty(e.target.value)}
+                        onChange={(e) => editQty(e.target.value)}
                         style={{ ...input, width: 160 }}
                       />
+                      {qtyHint()}
                     </Field>
                     <Field label="Discount %" htmlFor="rp-disc">
                       <input
@@ -534,9 +635,11 @@ export default function ProjectFeesTab({
                       orgId={orgId}
                       calcId={calc.id}
                       currentTemplateId={calc.fee_template}
-                      currentType={savedTpl?.billing_type ?? "quantity_rate"}
-                      currentQuantity={calc.quantity}
-                      currentDiscount={calc.discount_percentage}
+                      currentType={(tpl ?? savedTpl)?.billing_type}
+                      currentQuantity={qty}
+                      currentDiscount={disc}
+                      savedDiscount={calc.discount_percentage}
+                      savedFinalFee={calc.final_fee}
                       currency={calc.currency}
                       onApplied={load}
                     />
