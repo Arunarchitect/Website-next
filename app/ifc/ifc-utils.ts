@@ -65,6 +65,9 @@ export const BOX_AXES = [
   { i: 2, label: "Back–Front" }, // if "Front" is actually the back of your model, swap these two names
 ] as const;
 
+export type ElecStyle = "flat" | "perspective";
+export type ElecRoom = { id: number; no: string; name: string; storey: string; points: number };
+
 export type Api = {
   home(): void;
   view(v: ViewId): void;
@@ -88,6 +91,8 @@ export type Api = {
   identify(on: boolean): void;
   voice(on: boolean): void; // speaker for Explain and Identify
   electrical(o: ElecOptions): void; // labels on switches, sockets, lights
+  elecRooms(): Promise<ElecRoom[]>; // rooms with electrical points, to choose from
+  elecPdf(style: ElecStyle, blankWalls: boolean, rooms: Set<number>): Promise<void>; // those rooms as a PDF
   stats(): Promise<StatsData | null>; // spaces, zones, areas for the Space stats panel
   showIds(ids: number[], isolate: boolean): void; // highlight (or isolate) and frame
   zoneColors(m: Map<number, [number, number, number, number]> | null): void;
@@ -109,7 +114,7 @@ export const VIEW_DIR: Record<ViewId, V3> = {
 export const MODE_HELP: Record<Mode, string> = {
   orbit: "Drag to rotate · Pinch to zoom · Two fingers to move",
   pan: "Drag to move the view · Pinch to zoom",
-  walk: "Stick to walk · Drag to look around",
+  walk: "Stick to walk · Drag to look around · Double-tap a drawer to open it",
   fly: "Stick to fly · Drag to look · ▲▼ up and down",
 };
 

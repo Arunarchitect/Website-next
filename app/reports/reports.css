@@ -4,8 +4,8 @@
  */
 
 @font-face {
-  font-family: "RP Fraunces";
-  src: url("../fonts/fraunces-latin-wght-normal.woff2") format("woff2");
+  font-family: "RP Roboto";
+  src: url("../fonts/roboto-latin-wght-normal.woff2") format("woff2");
   font-weight: 100 900;
   font-display: swap;
 }
@@ -29,7 +29,7 @@
   --rp-ok-soft: #e5f4ea;
   --rp-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 12px 32px rgba(16, 24, 40, 0.14);
 
-  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  font-family: "RP Roboto", Roboto, ui-sans-serif, system-ui, sans-serif;
   font-size: 14px;
   line-height: 1.5;
   color: var(--rp-ink);
@@ -847,7 +847,7 @@ button.rp-pill {
 .rp-doc {
   max-width: 70ch;
   margin: 0 auto;
-  font-family: "RP Fraunces", Georgia, "Times New Roman", serif;
+  font-family: "RP Roboto", Roboto, ui-sans-serif, system-ui, sans-serif;
   font-size: 15px;
   line-height: 1.7;
 }
@@ -936,7 +936,7 @@ button.rp-pill {
   max-width: 100%;
   overflow-x: auto;
   border-collapse: collapse;
-  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  font-family: "RP Roboto", Roboto, ui-sans-serif, system-ui, sans-serif;
   font-size: 13.5px;
   line-height: 1.5;
 }
@@ -950,6 +950,124 @@ button.rp-pill {
 .rp-doc th {
   background: var(--rp-sunk);
   font-weight: 600;
+}
+
+/* ── reader page (client view) ──────────────────────────────────────────── */
+.rp-reader-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 16px;
+}
+/* same green band as the cover of the exported PDF (THEME in reports/models.py) */
+.rp-cover {
+  margin-bottom: 40px;
+  padding: clamp(56px, 11vw, 128px) clamp(20px, 5vw, 56px) clamp(24px, 4vw, 44px);
+  border-radius: 14px;
+  background: #0f6b63;
+  color: #fff;
+}
+.rp-cover h1 {
+  max-width: 22ch;
+  margin: 0 0 14px;
+  font-family: "RP Roboto", Roboto, ui-sans-serif, system-ui, sans-serif;
+  font-size: clamp(30px, 5vw, 52px);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+.rp-cover p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 24px;
+  margin: 0;
+  font-size: 15px;
+}
+.rp-read-body {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 48px;
+  align-items: start;
+}
+.rp-toc-side {
+  position: sticky;
+  top: 24px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+}
+.rp-toc-side h2 {
+  margin: 0 0 6px;
+  padding-left: 12px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.rp-toc-top {
+  display: none;
+}
+.rp-toc {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rp-toc a {
+  display: block;
+  padding: 6px 12px;
+  border-radius: 8px;
+  color: var(--rp-muted);
+  line-height: 1.4;
+  text-decoration: none;
+}
+.rp-toc a:hover {
+  background: var(--rp-sunk);
+  color: var(--rp-ink);
+}
+.rp-toc a[aria-current="true"] {
+  background: var(--rp-accent-soft);
+  color: var(--rp-ink);
+  font-weight: 500;
+}
+.rp-doc.rp-doc-read {
+  width: 100%;
+  max-width: 74ch;
+  margin: 0 auto;
+  font-size: 17px;
+  overflow-wrap: break-word;
+}
+.rp-read-body .rp-doc-read {
+  margin: 0;
+}
+.rp-doc-read > section {
+  scroll-margin-top: 24px;
+}
+.rp-doc-read > section + section {
+  margin-top: 2.75em;
+}
+.rp-doc-read > section > :first-child {
+  margin-top: 0;
+}
+.rp-doc-read table {
+  font-size: 14.5px;
+  font-variant-numeric: tabular-nums;
+}
+.rp-fig {
+  display: block;
+  margin: 1.5em 0;
+}
+.rp-fig a,
+.rp-fig img {
+  display: block;
+}
+.rp-figcap {
+  display: block;
+  margin-top: 8px;
+  color: var(--rp-muted);
+  font-family: "RP Roboto", Roboto, ui-sans-serif, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
 }
 
 /* ── AI assistant ───────────────────────────────────────────────────────── */
@@ -1040,5 +1158,36 @@ button.rp-pill {
   }
   .rp-row-time {
     display: none;
+  }
+  .rp-read-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+  .rp-toc-side {
+    display: none;
+  }
+  .rp-toc-top {
+    display: block;
+    border: 1px solid var(--rp-line);
+    border-radius: 12px;
+    padding: 4px;
+  }
+  .rp-toc-top summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    font-weight: 650;
+    cursor: pointer;
+    list-style: none;
+  }
+  .rp-toc-top summary::-webkit-details-marker {
+    display: none;
+  }
+  .rp-cover {
+    margin-bottom: 28px;
+  }
+  .rp-doc.rp-doc-read {
+    font-size: 16px;
   }
 }

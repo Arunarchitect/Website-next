@@ -6,6 +6,8 @@ import { useIfcViewer } from "./useIfcViewer";
 import SunPanel from "./SunPanel";
 import StatsPanel from "./StatsPanel";
 import { ELEC_KINDS } from "./electrical";
+import RoomPicker from "./RoomPicker";
+import type { ElecRoom, ElecStyle } from "./ifc-utils";
 import type { Api } from "./ifc-utils";
 import {
   BOX_AXES,
@@ -144,6 +146,10 @@ export default function IfcViewer({
 
   // UI-only state
   const [drawingQuery, setDrawingQuery] = useState("");
+  const [blankWalls, setBlankWalls] = useState(true); // electrician's PDF
+  const [makingPdf, setMakingPdf] = useState<"" | ElecStyle>("");
+  const [askRooms, setAskRooms] = useState<{ style: ElecStyle; rooms: ElecRoom[] } | null>(null);
+  const [pdfRooms, setPdfRooms] = useState<Set<number> | null>(null); // ticked last time
     const [query, setQuery] = useState("");
   const [found, setFound] = useState<number | null>(null);
   const runSearch = async () => {
@@ -693,6 +699,39 @@ export default function IfcViewer({
                   </button>
                 ))}
               </div>
+              {/* Flat colour pictures of every wall and ceiling, as A3 sheets */}
+              <div>
+                <div className="ifc-gtitle">Room pictures for the electrician</div>
+                <button
+                  className="ifc-row"
+                  role="switch"
+                  aria-checked={blankWalls}
+                  onClick={() => setBlankWalls((b) => !b)}
+                >
+                  <span>
+                    Walls without points
+                    <small>Drawings only; off gives a shorter set</small>
+                  </span>
+                  <span className={`ifc-switch ${blankWalls ? "on" : ""}`}>
+                    <i />
+                  </span>
+                </button>
+                <div className="ifc-sec-row">
+                  {(["flat", "perspective"] as const).map((style) => (
+                    <button
+                      key={style}
+                      className="ifc-act"
+                      disabled={makingPdf !== ""}
+                      onClick={async () => {
+                        const rooms = (await apiRef.current?.elecRooms()) ?? [];
+                        if (rooms.length) setAskRooms({ style, rooms });
+                      }}
+                    >
+                      {makingPdf === style ? "Making…" : style === "flat" ? "Drawings PDF" : "Perspective PDF"}
+                    </button>
+                  ))}
+                </div>
+              </div>
               {/* The level every height is measured from */}
               {v.elecData && v.elecData.floors.length > 0 && (
                 <div>
@@ -1106,11 +1145,15 @@ export default function IfcViewer({
                 <b>Sun</b>: real sunlight and shadows for a date and time. Set
                 the location and north once per model.
               </p>
+              <p>
+                <b>Drawers</b>: in Walk or Fly, double-tap a drawer or cupboard
+                shutter, or go close and press Open. The same again closes it.
+              </p>
                             <p className="ifc-keys">
                 Desktop: right-drag pans · wheel zooms · F focus · H hide ·
                 Shift+H hide others · I isolate · Alt+H show all · Ctrl+Z undo ·
                 Ctrl+Shift+Z redo · 0 home · Esc deselect · W A S D move in
-                Walk and Fly.
+                Walk and Fly · E opens the drawer you look at in Walk.
               </p>
             </div>
           )}
@@ -1152,6 +1195,23 @@ export default function IfcViewer({
       )}
 
       {v.toast && <div className="ifc-toast">{v.toast}</div>}
+
+      {askRooms && (
+        <RoomPicker
+          rooms={askRooms.rooms}
+          style={askRooms.style}
+          start={pdfRooms}
+          onCancel={() => setAskRooms(null)}
+          onDone={async (ids) => {
+            const { style } = askRooms;
+            setAskRooms(null);
+            setPdfRooms(ids);
+            setMakingPdf(style);
+            await apiRef.current?.elecPdf(style, blankWalls, ids);
+            setMakingPdf("");
+          }}
+        />
+      )}
 
       {v.progress && (
         <div className="ifc-overlay">

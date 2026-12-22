@@ -15,8 +15,12 @@ Save this file as `app/reports/README.md`. The backend is documented in
 ```
 app/reports/
   page.tsx                  List + create (organisation / project dropdowns, filters, delete)
+  api.ts                    apiFetch(), downloadReport(), Report type
   [id]/
-    page.tsx                Editor: sections, images strip, export, Copy for AI, Paste JSON
+    page.tsx                Reader: what clients see (cover, contents, text, download)
+    readerMarkdown.ts       Turns Quarto-only syntax into plain Markdown for the reader
+    ShareDialog.tsx         Client access on / off
+    edit/page.tsx           Editor: sections, images strip, export, Copy for AI, Paste JSON
     ReportJsonTool.tsx      JSON build / validate / apply logic and the Paste dialog
 ```
 
@@ -40,7 +44,11 @@ NEXT_PUBLIC_HOST=http://localhost:8000
 `NEXT_PUBLIC_HOST` is the API base URL with no trailing slash. It is the only
 environment variable used.
 
-Routes: `/reports` (list) and `/reports/<id>` (editor).
+Routes: `/reports` (list), `/reports/<id>` (reader) and `/reports/<id>/edit` (editor).
+
+Buttons follow the API: `can_edit` (owner, admin, manager, member) shows **Edit**;
+`can_manage` (owner, admin, manager) shows **Share with clients** and delete.
+Clients only get reports with `shared_with_clients` on. The server enforces all of it.
 
 ## 3. Auth and API helper
 
@@ -84,7 +92,7 @@ const api = (path: string, init: RequestInit = {}) => {
   "Summary" section and redirects to the editor.
 - Delete asks for confirmation (also deletes image files on the server).
 
-### `/reports/[id]` (editor)
+### `/reports/[id]/edit` (editor)
 
 - Loads `GET /docs/<id>/`, which includes `sections` and `images`.
 - Header: title, `organisation › project`, buttons **Copy for AI**,
@@ -199,7 +207,12 @@ in the dialog; the page reloads afterwards either way.
 
 ### Images and JSON
 
-Images are binary, so JSON cannot create them. The AI may move, reuse or remove
+A prepared `.json` file (**Or choose a .json file**) can carry new pictures in
+`newImages: [{key, caption, data}]` (`data` = base64 data URL, max 10 MB each). Text refers to them
+as `![caption](img:new-KEY)`; Apply uploads them first and swaps in the real ids.
+If an upload fails, no section is changed.
+
+A chat AI can't write picture data. The AI may move, reuse or remove
 `![caption](img:ID)` references, using only ids from `images`. To add a new
 picture, upload it with **+ Image**; it appears in the list on the next copy.
 
@@ -240,4 +253,4 @@ inventory UI classes. Restyle freely; behaviour does not depend on the styles.
 | Export is missing recent edits | Section not saved. Save every section before exporting |
 | Image shows as broken in preview | The `img:ID` is not in this report's `images`, or the backend media URL is unreachable |
 | Paste JSON says "unsaved edits" | Save (or reload) before pasting, then paste again |
-| Preview differs from the export | Expected for Quarto-only syntax (section 6) |
+| Preview differs from the export | Expected for Quarto-only syntax (section 6) |

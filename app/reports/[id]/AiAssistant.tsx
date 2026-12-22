@@ -199,6 +199,23 @@ export default function AiAssistant({
               }}
               placeholder="Paste the JSON here. It is checked automatically and nothing changes until you apply."
             />
+            <div>
+              <label className="rp-btn">
+                <Icon name="plus" /> Or choose a .json file
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  hidden
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!f) return;
+                    setText(await f.text());
+                    setFailures([]);
+                  }}
+                />
+              </label>
+            </div>
           </div>
 
           {saved === null && (
@@ -251,7 +268,7 @@ export default function AiAssistant({
                     <li
                       key={i}
                       className={
-                        c.startsWith("Delete") ? "rp-change-delete" : c.startsWith("Add") ? "rp-change-add" : ""
+                        c.startsWith("Delete") ? "rp-change-delete" : c.startsWith("Add") || c.startsWith("Upload") ? "rp-change-add" : ""
                       }
                     >
                       {c}
@@ -265,4 +282,4 @@ export default function AiAssistant({
       )}
     </Modal>
   );
-}
+}

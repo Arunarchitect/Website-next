@@ -97,7 +97,7 @@ export function hasElectrical(store: unknown): boolean {
 
 // ---------- Reading ----------
 // STEP string -> text: 'It''s' and \X2\00B0\X0\ escapes.
-function text(raw?: string): string {
+export function text(raw?: string): string {
   const m = /'((?:[^']|'')*)'/.exec(raw ?? "");
   if (!m) return "";
   return m[1]
@@ -107,6 +107,38 @@ function text(raw?: string): string {
     )
     .replace(/\\X\\([0-9A-F]{2})/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16)))
     .trim();
+}
+
+// Who contains what, element types and property sets. Shared with the electrician's sheets.
+export function readRelations(m: Model) {
+  const parent = new Map<number, number>();
+  const typeOf = new Map<number, number>();
+  const psets = new Map<number, number[]>();
+  const refs = (s?: string) => (s?.startsWith("(") ? list(s).map(ref) : [ref(s)]);
+  m.ents.forEach((e, id) => {
+    if (!e.type.startsWith("IFCREL")) return;
+    const a = argsOf(m, id);
+    if (e.type === "IFCRELCONTAINEDINSPATIALSTRUCTURE") refs(a[4]).forEach((c) => parent.set(c, ref(a[5])));
+    else if (e.type === "IFCRELAGGREGATES") refs(a[5]).forEach((c) => parent.set(c, ref(a[4])));
+    else if (e.type === "IFCRELDEFINESBYTYPE") refs(a[4]).forEach((o) => typeOf.set(o, ref(a[5])));
+    else if (e.type === "IFCRELDEFINESBYPROPERTIES")
+      refs(a[4]).forEach((o) => psets.set(o, [...(psets.get(o) ?? []), ref(a[5])]));
+  });
+  return { parent, typeOf, psets };
+}
+
+// The Comments property of any electrical property set on the element.
+export function commentOf(m: Model, psets: Map<number, number[]>, id: number): string {
+  for (const ps of psets.get(id) ?? []) {
+    if (m.ents.get(ps)?.type !== "IFCPROPERTYSET") continue;
+    const a = argsOf(m, ps);
+    if (!/elec/i.test(a[2] ?? "") || !a[4]?.startsWith("(")) continue;
+    for (const r of list(a[4])) {
+      const b = argsOf(m, ref(r));
+      if (/^comments?$/i.test(text(b[0]))) return text(b[2]);
+    }
+  }
+  return "";
 }
 
 // The level most of the floor finish is at, if that differs from the level the storey states.
@@ -124,19 +156,7 @@ export function readElectrical(
   shiftZ: number, // IFC height of the renderer's Y = 0, metres
   skip: Set<number>, // demolished elements
 ): ElecData {
-  const parent = new Map<number, number>();
-  const typeOf = new Map<number, number>();
-  const psets = new Map<number, number[]>();
-  const refs = (s?: string) => (s?.startsWith("(") ? list(s).map(ref) : [ref(s)]);
-  m.ents.forEach((e, id) => {
-    if (!e.type.startsWith("IFCREL")) return;
-    const a = argsOf(m, id);
-    if (e.type === "IFCRELCONTAINEDINSPATIALSTRUCTURE") refs(a[4]).forEach((c) => parent.set(c, ref(a[5])));
-    else if (e.type === "IFCRELAGGREGATES") refs(a[5]).forEach((c) => parent.set(c, ref(a[4])));
-    else if (e.type === "IFCRELDEFINESBYTYPE") refs(a[4]).forEach((o) => typeOf.set(o, ref(a[5])));
-    else if (e.type === "IFCRELDEFINESBYPROPERTIES")
-      refs(a[4]).forEach((o) => psets.set(o, [...(psets.get(o) ?? []), ref(a[5])]));
-  });
+  const { parent, typeOf, psets } = readRelations(m);
 
   // Finished floors: tops of the floor coverings.
   const tops: { top: number; area: number }[] = [];
@@ -177,18 +197,7 @@ export function readElectrical(
     return floors.filter((f) => f.y <= y + 0.05).pop() ?? floors[0];
   };
 
-  const comment = (id: number): string => {
-    for (const ps of psets.get(id) ?? []) {
-      if (m.ents.get(ps)?.type !== "IFCPROPERTYSET") continue;
-      const a = argsOf(m, ps);
-      if (!/elec/i.test(a[2] ?? "") || !a[4]?.startsWith("(")) continue;
-      for (const r of list(a[4])) {
-        const b = argsOf(m, ref(r));
-        if (/^comments?$/i.test(text(b[0]))) return text(b[2]);
-      }
-    }
-    return "";
-  };
+  const comment = (id: number) => commentOf(m, psets, id);
 
   const fixtures: Fixture[] = [];
   const counts: Record<ElecKind, number> = { switches: 0, sockets: 0, lights: 0, fans: 0 };

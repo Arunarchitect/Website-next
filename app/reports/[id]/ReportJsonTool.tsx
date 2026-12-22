@@ -19,7 +19,11 @@
  * IMAGES: pictures are files (binary), so JSON cannot create them. A section
  * refers to an uploaded image as ![caption](img:ID). The AI may place, move,
  * reuse or remove those references. Every img:ID is checked against the
- * report's real images. To add a NEW picture, use + Image on the page.
+ * report's real images. To add a NEW picture, use + Image on the page, or send it in the
+ * JSON itself (a prepared .json file, not something a chat AI can write):
+ *   "newImages": [{"key": "plan", "caption": "Site plan", "data": "data:image/png;base64,..."}]
+ * and refer to it in the text as ![Site plan](img:new-plan). Applying uploads
+ * the pictures first, then swaps each new-KEY for the real image id.
  */
 import { useEffect, useState } from "react";
 
@@ -152,7 +156,10 @@ export function buildReportJson(
 
 // ── VALIDATE ──────────────────────────────────────────────────────────────
 
+export type NewImage = { key: string; caption: string; data: string };
+
 export type ReportOps = {
+  images: NewImage[];
   patches: { section: Section; patch: { title?: string; content?: string } }[];
   adds: { title: string; content: string; afterId: number | null }[];
   deletes: Section[];
@@ -175,15 +182,48 @@ const KNOWN_KEYS = new Set([
   "instructions",
   "report",
   "images",
+  "newImages",
   "outline",
   "sectionsNote",
   "sections",
 ]);
 
+const NEW_IMAGE_DATA = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/;
+const NEW_IMAGE_MAX = 10 * 1024 * 1024; // MAX_IMAGE_MB in reports/serializers.py
+
+function readNewImages(raw: unknown, errors: string[]): NewImage[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    errors.push('"newImages" must be an array.');
+    return [];
+  }
+  const out: NewImage[] = [];
+  raw.forEach((row, i) => {
+    const { key, caption, data } = (row ?? {}) as Row;
+    const tag = `newImages[${i}]`;
+    if (typeof key !== "string" || !/^[\w-]+$/.test(key))
+      errors.push(`${tag}: "key" must use only letters, digits, - and _.`);
+    else if (out.some((x) => x.key === key)) errors.push(`${tag}: key "${key}" appears twice.`);
+    else if (typeof data !== "string" || !NEW_IMAGE_DATA.test(data))
+      errors.push(`${tag}: "data" must be a base64 PNG, JPEG, WebP or GIF data URL.`);
+    else if (data.length * 0.75 > NEW_IMAGE_MAX) errors.push(`${tag}: the picture is over 10 MB.`);
+    else out.push({ key, caption: typeof caption === "string" ? caption.trim().slice(0, 255) : key, data });
+  });
+  return out;
+}
+
+function toFile(img: NewImage): File {
+  const [head, body] = img.data.split(",");
+  const type = head.slice(5, head.indexOf(";"));
+  const bytes = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
+  return new File([bytes], `${img.key}.${type.split("/")[1]}`, { type });
+}
+
 function checkContent(
   content: string,
   tag: string,
   imageIds: Set<number>,
+  newKeys: Set<string>,
   errors: string[],
   notes: string[]
 ) {
@@ -196,7 +236,10 @@ function checkContent(
       `${tag}: content starts with a YAML front-matter block (--- ... ---). Remove it; title, date and formats are added automatically.`
     );
 
-  const bad = content.match(/\(img:(?!\d+\))[^)\n]*\)/g);
+  const missing = [...content.matchAll(/\(img:new-([\w-]+)\)/g)].map((m) => m[1]).filter((k) => !newKeys.has(k));
+  if (missing.length) errors.push(`${tag}: no picture with key ${missing.join(", ")} in "newImages".`);
+
+  const bad = content.match(/\(img:(?!\d+\)|new-[\w-]+\))[^)\n]*\)/g);
   if (bad) errors.push(`${tag}: malformed image reference ${bad[0]}. Use ![caption](img:ID) with a number.`);
 
   const unknown = [...refIds(content)].filter((x) => !imageIds.has(x));
@@ -259,7 +302,10 @@ export function validateReportJson(
   // 2 ── sections
   const byId = new Map(sections.map((s) => [s.id, s]));
   const imageIds = new Set(images.map((i) => i.id));
-  const ops: ReportOps = { patches: [], adds: [], deletes: [] };
+  const newImages = readNewImages(obj.newImages, errors);
+  const newKeys = new Set(newImages.map((i) => i.key));
+  newImages.forEach((i) => changes.push(`Upload image “${i.caption}”`));
+  const ops: ReportOps = { images: newImages, patches: [], adds: [], deletes: [] };
   const seen = new Set<number>();
   const deletedIds = new Set<number>();
   const finalContent = new Map<number, string>(sections.map((s) => [s.id, s.content]));
@@ -311,7 +357,7 @@ export function validateReportJson(
       if (r.content !== undefined) {
         if (typeof r.content !== "string") errors.push(`${tag}: content must be text.`);
         else {
-          checkContent(r.content, tag, imageIds, errors, notes);
+          checkContent(r.content, tag, imageIds, newKeys, errors, notes);
           if (r.content !== s.content) {
             const d = lineDelta(s.content, r.content);
             patch.content = r.content;
@@ -344,7 +390,7 @@ export function validateReportJson(
       errors.push(`${tag}: title is longer than ${TITLE_MAX} characters.`);
       return;
     }
-    checkContent(r.content, tag, imageIds, errors, notes);
+    checkContent(r.content, tag, imageIds, newKeys, errors, notes);
 
     let afterId: number | null = null;
     if (r.after !== undefined && r.after !== null) {
@@ -378,7 +424,9 @@ export function validateReportJson(
 
   const hasChanges = ops.patches.length + ops.adds.length + ops.deletes.length > 0;
   const summary = hasChanges
-    ? `${ops.patches.length} edited, ${ops.adds.length} added, ${ops.deletes.length} deleted.`
+    ? `${ops.patches.length} edited, ${ops.adds.length} added, ${ops.deletes.length} deleted${
+        newImages.length ? `, ${newImages.length} image${newImages.length === 1 ? "" : "s"} uploaded` : ""
+      }.`
     : "No changes compared with the current report.";
 
   return { ok: true, errors: [], notes, changes, summary, ops, hasChanges };
@@ -412,6 +460,22 @@ export async function applyReportOps(
     }
   };
 
+  // 0. pictures first: the text needs their ids. If one fails, change nothing else.
+  const refs = new Map<string, string>();
+  for (const img of ops.images) {
+    await run(`Upload ${img.caption}`, async () => {
+      const fd = new FormData();
+      fd.append("image", toFile(img));
+      fd.append("caption", img.caption);
+      const res = await api(`/docs/${reportId}/upload_image/`, { method: "POST", body: fd });
+      if (res.ok) refs.set(img.key, String((await res.clone().json()).id));
+      return res;
+    });
+  }
+  if (failed.length) return { done, failed };
+  const withIds = (text: string) =>
+    text.replace(/\(img:new-([\w-]+)\)/g, (all, key: string) => (refs.has(key) ? `(img:${refs.get(key)})` : all));
+
   // final order: current order, minus deletions, new sections inserted after their anchor
   const deleted = new Set(ops.deletes.map((s) => s.id));
   const seq: string[] = [...sections]
@@ -441,7 +505,7 @@ export async function applyReportOps(
         body: JSON.stringify({
           report: reportId,
           title: a.title,
-          content: a.content,
+          content: withIds(a.content),
           order: seq.indexOf(`n${k}`),
         }),
       })
@@ -450,7 +514,9 @@ export async function applyReportOps(
 
   // 3. edits, plus any order shifts the insertions caused
   const patchMap = new Map<number, Row>();
-  ops.patches.forEach(({ section, patch }) => patchMap.set(section.id, { ...patch }));
+  ops.patches.forEach(({ section, patch }) => {
+    patchMap.set(section.id, patch.content === undefined ? { ...patch } : { ...patch, content: withIds(patch.content) });
+  });
   sections.forEach((s) => {
     if (deleted.has(s.id)) return;
     const idx = seq.indexOf(`s${s.id}`);
@@ -673,4 +739,4 @@ export default function ReportJsonTool({
       </div>
     </div>
   );
-}
+}

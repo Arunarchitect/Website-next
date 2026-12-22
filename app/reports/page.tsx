@@ -4,21 +4,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { apiFetch as api } from "./api";
+import { apiFetch as api, type Report } from "./api";
 import { Icon, Modal, Spinner, ToastProvider, useToast } from "./ui";
 import "./reports.css";
 
 type Org = { id: number; name: string };
 type Proj = { id: number; name: string; organisation: number };
-type ReportRow = {
-  id: number;
-  title: string;
-  organisation: number;
-  organisation_name: string;
-  project: number | null;
-  project_name: string | null;
-  updated_at: string;
-};
+type ReportRow = Omit<Report, "sections" | "images">;
 
 function ago(iso: string): string {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
@@ -46,7 +38,8 @@ function ReportsList() {
   const router = useRouter();
   const toast = useToast();
 
-  const [orgs, setOrgs] = useState<Org[]>([]);
+  // organisations the user can write reports for; empty for clients
+  const [orgs, setOrgs] = useState<Org[] | null>(null);
   const [projects, setProjects] = useState<Proj[]>([]);
   const [reports, setReports] = useState<ReportRow[] | null>(null);
 
@@ -149,12 +142,15 @@ function ReportsList() {
         method: "POST",
         body: JSON.stringify({ report: created.id, title: "Summary", content: "## Summary\n\n", order: 0 }),
       });
-      router.push(`/reports/${created.id}`);
+      router.push(`/reports/${created.id}/edit`);
     } catch {
       toast("Couldn't reach the server.", "error");
       setCreating(false);
     }
   };
+
+  const canCreate = !!orgs?.length;
+  const isClient = orgs?.length === 0;
 
   const remove = async () => {
     if (!toDelete) return;
@@ -166,7 +162,7 @@ function ReportsList() {
       toast("Report deleted", "success");
       setToDelete(null);
     } else {
-      toast("Couldn't delete the report. You need edit rights.", "error");
+      toast("Couldn't delete the report. Only its owner, an admin or a manager can.", "error");
     }
   };
 
@@ -176,12 +172,18 @@ function ReportsList() {
         <div>
           <h1 className="rp-h1">Reports</h1>
           <p className="rp-sub">
-            {reports === null ? "Loading…" : `${reports.length} report${reports.length === 1 ? "" : "s"}`}
+            {reports === null
+              ? "Loading…"
+              : isClient
+                ? "Shared with you by your project team"
+                : `${reports.length} report${reports.length === 1 ? "" : "s"}`}
           </p>
         </div>
-        <button className="rp-btn rp-primary" onClick={openNew}>
-          <Icon name="plus" /> New report
-        </button>
+        {canCreate && (
+          <button className="rp-btn rp-primary" onClick={openNew}>
+            <Icon name="plus" /> New report
+          </button>
+        )}
       </div>
 
       <div className="rp-toolbar">
@@ -195,35 +197,39 @@ function ReportsList() {
             aria-label="Search reports"
           />
         </div>
-        <select
-          className="rp-control"
-          value={fOrg}
-          aria-label="Filter by organisation"
-          onChange={(e) => {
-            setFOrg(e.target.value);
-            setFProject("");
-          }}
-        >
-          <option value="">All organisations</option>
-          {orgs.map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.name}
-            </option>
-          ))}
-        </select>
-        <select
-          className="rp-control"
-          value={fProject}
-          aria-label="Filter by project"
-          onChange={(e) => setFProject(e.target.value)}
-        >
-          <option value="">All projects</option>
-          {filterProjects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
+        {canCreate && (
+          <>
+            <select
+              className="rp-control"
+              value={fOrg}
+              aria-label="Filter by organisation"
+              onChange={(e) => {
+                setFOrg(e.target.value);
+                setFProject("");
+              }}
+            >
+              <option value="">All organisations</option>
+              {orgs?.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ))}
+            </select>
+            <select
+              className="rp-control"
+              value={fProject}
+              aria-label="Filter by project"
+              onChange={(e) => setFProject(e.target.value)}
+            >
+              <option value="">All projects</option>
+              {filterProjects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
       </div>
 
       {visible === null ? (
@@ -238,6 +244,11 @@ function ReportsList() {
             <>
               <h3>No matches</h3>
               <p>Try a different search or clear the filters.</p>
+            </>
+          ) : !canCreate ? (
+            <>
+              <h3>No reports yet</h3>
+              <p>Reports appear here when your project team shares them with you.</p>
             </>
           ) : (
             <>
@@ -260,16 +271,30 @@ function ReportsList() {
                   {r.project_name ? ` › ${r.project_name}` : ""}
                 </span>
               </Link>
+              {r.can_edit && r.shared_with_clients && <span className="rp-pill rp-pill-ok">Shared</span>}
               <span className="rp-row-time" title={new Date(r.updated_at).toLocaleString()}>
                 {ago(r.updated_at)}
               </span>
-              <button
-                className="rp-icon-btn rp-del"
-                aria-label={`Delete ${r.title}`}
-                onClick={() => setToDelete(r)}
-              >
-                <Icon name="trash" />
-              </button>
+              {r.can_edit !== false && (
+                <Link
+                  href={`/reports/${r.id}/edit`}
+                  className="rp-icon-btn"
+                  aria-label={`Edit ${r.title}`}
+                  title="Edit"
+                >
+                  <Icon name="pencil" />
+                </Link>
+              )}
+              {r.can_manage !== false && (
+                <button
+                  className="rp-icon-btn rp-del"
+                  aria-label={`Delete ${r.title}`}
+                  title="Delete"
+                  onClick={() => setToDelete(r)}
+                >
+                  <Icon name="trash" />
+                </button>
+              )}
             </li>
           ))}
         </ul>
@@ -318,7 +343,7 @@ function ReportsList() {
                 }}
               >
                 <option value="">Choose an organisation</option>
-                {orgs.map((o) => (
+                {orgs?.map((o) => (
                   <option key={o.id} value={o.id}>
                     {o.name}
                   </option>

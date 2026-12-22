@@ -11,8 +11,12 @@ import { WalkCollisionWorld } from "./walkcore/walkCollisionWorld";
 import { createExplain, EXPLAIN_OFF } from "./explain";
 import type { ExplainState } from "./explain";
 import { createDescriber } from "./labels";
+import { createOpenables } from "./openables";
 import { createElectrical, ELEC_DEFAULT, hasElectrical, readElectrical } from "./electrical";
 import type { ElecData, ElecOptions } from "./electrical";
+import { readSheets } from "./elevations";
+import type { Piece } from "./elevations";
+import { elecPdf } from "./elecPdf";
 import { createMotion } from "./motion";
 import { createArWalk } from "./arwalk";
 import { createCapture } from "./capture";
@@ -709,7 +713,7 @@ export function useIfcViewer(file: File) {
       let ignoreVer = -1;
       const walkIgnore = () => {
         if (!ignoreCache || ignoreVer !== hiddenVersion) {
-          ignoreCache = new Set([...passable, ...hiddenIds]);
+          ignoreCache = new Set([...passable, ...hiddenIds, ...openables.passable]);
           ignoreVer = hiddenVersion;
         }
         return ignoreCache;
@@ -838,6 +842,27 @@ export function useIfcViewer(file: File) {
         signal,
       );
 
+      // Drawers and shutters that open in Walk and Fly.
+      let insideIds: Set<number> | null = null; // contents picked on the drawer's card
+      const openables = createOpenables(
+        host,
+        canvas,
+        renderer,
+        {
+          store,
+          view: () => ({ hiddenIds, isolatedIds }),
+          skip: () => [...notObjects, ...layerIds.types],
+          highlight: (ids) => {
+            insideIds = ids;
+          },
+          onMoved: () => {
+            hiddenVersion++; // an open drawer is walked through
+          },
+          say,
+        },
+        signal,
+      );
+
       // Electrical labels: tag, comment and height above the finished floor.
       setElecAny(hasElectrical(store));
       // Side distances: rays through the walk geometry, which is indexed. Curtains and the
@@ -856,6 +881,37 @@ export function useIfcViewer(file: File) {
             !/curtain(?!\s*wall)/i.test(store.entities.getName(id) ?? ""),
         });
         return elecWorld.raycast(o.x, o.y, o.z, d.x, d.y, d.z, max);
+      };
+      // Read once; the labels and the electrician's PDF share it.
+      let elecFound: ElecData | null = null;
+      const loadElectrical = async () => {
+        searchModel ??= readModel(await getText());
+        if (signal.aborted) return null;
+        if (!elecFound) {
+          elecFound = readElectrical(
+            searchModel,
+            (id) => asBox(scene.getEntityBoundingBox(id)),
+            shift.z,
+            layerIds.demolished,
+          );
+          elecFound.fixtures.forEach((f) => elecSkip.add(f.id));
+        }
+        return elecFound;
+      };
+      // The rooms for the electrician's PDF: walls, points and what is in each picture.
+      const readRooms = async () => {
+        const data = await loadElectrical();
+        if (!data || !searchModel) return null;
+        openables.closeAll(); // the pictures show the room as built
+        const source = sceneSource(scene as unknown as SceneLike);
+        const sheets = readSheets({
+          model: searchModel,
+          data,
+          boxOf: (id) => asBox(scene.getEntityBoundingBox(id)),
+          piecesOf: (id) => source.pieces(id),
+          skip: layerIds.demolished,
+        });
+        return { sheets, source };
       };
       const electrical = createElectrical(
         host,
@@ -893,18 +949,7 @@ export function useIfcViewer(file: File) {
             const cut = mix(lo[i], hi[i], s.pos / 100);
             return s.flip ? at[i] < cut : at[i] > cut;
           },
-          load: async () => {
-            searchModel ??= readModel(await getText());
-            if (signal.aborted) return null;
-            const found = readElectrical(
-              searchModel,
-              (id) => asBox(scene.getEntityBoundingBox(id)),
-              shift.z,
-              layerIds.demolished,
-            );
-            found.fixtures.forEach((f) => elecSkip.add(f.id));
-            return found;
-          },
+          load: loadElectrical,
           onData: setElecData,
           say,
         },
@@ -968,8 +1013,14 @@ export function useIfcViewer(file: File) {
         photo.update();
         heat.update(sunRef.current, !sheet.active); // drawings keep their own colours
         syncZones();
+        openables.update(
+          (modeRef.current === "walk" || modeRef.current === "fly") &&
+            !ar.active &&
+            !measure.active,
+          modeRef.current === "walk",
+        );
         renderer.render({
-          selectedIds: explainIds ?? selectedIds,
+          selectedIds: insideIds ?? explainIds ?? selectedIds,
           hiddenIds,
           isolatedIds,
           clearColor: BG,
@@ -1156,6 +1207,44 @@ export function useIfcViewer(file: File) {
         },
         clear: clearSelection,
         electrical: (o) => electrical.set(o),
+        elecRooms: async () => {
+          try {
+            const read = await readRooms();
+            if (!read) return [];
+            const { rooms } = read.sheets;
+            if (rooms.length === 0) say("No rooms (IfcSpace) with electrical points in this model");
+            return rooms.map((r) => ({ id: r.id, no: r.no, name: r.name, storey: r.storey, points: r.points.length + r.ceiling.length }));
+          } catch (e) {
+            console.error("electrical rooms", e);
+            say(`Could not read the rooms: ${String(e)}`);
+            return [];
+          }
+        },
+        elecPdf: async (style, blankWalls, rooms) => {
+          try {
+            const read = await readRooms();
+            if (!read) return;
+            const { sheets, source } = read;
+            const title = file.name.replace(/\.ifc$/i, "");
+            const date = new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+            const doc = await elecPdf(sheets, {
+              title,
+              date,
+              style,
+              rooms,
+              blankWalls,
+              piecesOf: (id) => source.pieces(id) as Iterable<Piece> | undefined, // with their colours
+              progress: (done, all) => say(`Drawing room ${done + 1} of ${all}…`),
+            });
+            if (signal.aborted) return;
+            const base = title.replace(/[^\w\- ]+/g, "_").trim() || "model";
+            doc.save(`${base} - electrical ${style === "flat" ? "drawings" : "perspective"}.pdf`);
+            say(`${rooms.size} room${rooms.size === 1 ? "" : "s"} on ${doc.getNumberOfPages()} sheets`);
+          } catch (e) {
+            console.error("electrical pdf", e);
+            say(`Could not make the PDF: ${String(e)}`);
+          }
+        },
         stats: async () => {
           searchModel ??= readModel(await getText());
           if (signal.aborted) return null;
@@ -1260,6 +1349,7 @@ export function useIfcViewer(file: File) {
             sheet.close();
             camera.setOrbitCenter(null);
           }
+          openables.closeAll(); // before the walker reads the model again
           walker.reset(m);
           anim = null;
           moveX = 0;
@@ -1373,6 +1463,9 @@ export function useIfcViewer(file: File) {
       let lastCenter = { x: 0, y: 0 };
       let lastTapT = 0;
       let lastTapId = -1; // -1 = last tap was on empty space
+      let lastOpenable: number | null = null; // drawer or shutter of the last tap
+      let tapTimer: ReturnType<typeof setTimeout> | undefined;
+      signal.addEventListener("abort", () => clearTimeout(tapTimer));
 
       const twoFinger = () => {
         const [a, b] = [...pointers.values()];
@@ -1474,6 +1567,28 @@ export function useIfcViewer(file: File) {
         signal,
       });
 
+      const selectObject = (id: number) => {
+        selectedIds.clear();
+        selectedIds.add(id);
+        currentId = id;
+        currentBox = asBox(scene.getEntityBoundingBox(id));
+        if (
+          !sheet.active &&
+          (modeRef.current === "orbit" || modeRef.current === "pan")
+        ) {
+          camera.setOrbitCenter(currentBox ? centerOf(currentBox) : null);
+        }
+
+        setSelection({
+          id,
+          name: store.entities.getName(id) || `#${id}`,
+          globalId: store.entities.getGlobalId(id),
+          ifcType: typeNameOf(store, id),
+          psets: extractPropertiesOnDemand(store, id),
+        });
+        setPanel("info");
+      };
+
       canvas.addEventListener(
         "click",
         async (e) => {
@@ -1494,6 +1609,20 @@ export function useIfcViewer(file: File) {
           );
           if (signal.aborted) return;
 
+          // Walk and Fly: double-tap a drawer or shutter to open or close it. Selecting waits
+          // until a second tap can no longer come, so the info panel doesn't flash up.
+          clearTimeout(tapTimer);
+          const walkingNow = modeRef.current === "walk" || modeRef.current === "fly";
+          const openable = hit && walkingNow ? openables.keyOf(hit.expressId) : null;
+          const sameOpenable = isDouble && openable !== null && openable === lastOpenable;
+          lastOpenable = sameOpenable ? null : openable;
+          if (hit && openable !== null) {
+            lastTapId = hit.expressId;
+            if (sameOpenable) openables.toggleAt(hit.expressId);
+            else tapTimer = setTimeout(() => selectObject(hit.expressId), DOUBLE_TAP_MS);
+            return;
+          }
+
           if (!hit) {
             // double-tap empty space = home view, but not inside a drawing
             if (isDouble && lastTapId === -1 && !sheet.active)
@@ -1505,25 +1634,7 @@ export function useIfcViewer(file: File) {
           const again = isDouble && lastTapId === hit.expressId;
           lastTapId = hit.expressId;
 
-          selectedIds.clear();
-          selectedIds.add(hit.expressId);
-          currentId = hit.expressId;
-          currentBox = asBox(scene.getEntityBoundingBox(hit.expressId));
-          if (
-            !sheet.active &&
-            (modeRef.current === "orbit" || modeRef.current === "pan")
-          ) {
-            camera.setOrbitCenter(currentBox ? centerOf(currentBox) : null);
-          }
-
-          setSelection({
-            id: hit.expressId,
-            name: store.entities.getName(hit.expressId) || `#${hit.expressId}`,
-            globalId: store.entities.getGlobalId(hit.expressId),
-            ifcType: typeNameOf(store, hit.expressId),
-            psets: extractPropertiesOnDemand(store, hit.expressId),
-          });
-          setPanel("info");
+          selectObject(hit.expressId);
 
           // double-tap an object = zoom to it
           if (again) apiRef.current?.focus();

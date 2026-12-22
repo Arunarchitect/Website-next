@@ -30,6 +30,9 @@ const ICONS = {
   grip: "M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01",
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3",
   copy: "M9 9h11v11H9zM5 15V4h11",
+  pencil: "M4 20h4L20 8l-4-4L4 16zM13 7l4 4",
+  eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+  users: "M9 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM2 20c0-3 3-5 7-5s7 2 7 5M16 4.3a4 4 0 0 1 0 7.4M18.5 15.3c2.2.7 3.5 2.3 3.5 4.7",
 } as const;
 
 export type IconName = keyof typeof ICONS;

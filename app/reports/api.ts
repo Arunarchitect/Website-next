@@ -1,4 +1,25 @@
+import type { ReportImage, Section } from "./[id]/ReportJsonTool";
+
 const BASE = process.env.NEXT_PUBLIC_HOST;
+
+export type Report = {
+  id: number;
+  title: string;
+  organisation: number;
+  organisation_name: string;
+  project: number | null;
+  project_name: string | null;
+  created_at: string;
+  updated_at: string;
+  shared_with_clients: boolean;
+  // missing on an API older than these fields: treat as allowed, the server still checks
+  can_edit?: boolean; // admin, manager, member or owner
+  can_manage?: boolean; // admin, manager or owner: delete, share with clients
+  sections: Section[];
+  images: ReportImage[];
+};
+
+export type ExportFormat = "html" | "pdf" | "docx";
 
 function getToken(): string {
   if (typeof window === "undefined") return "";
@@ -15,6 +36,22 @@ export function apiFetch(path: string, init: RequestInit = {}) {
     headers["Content-Type"] = "application/json";
   }
   return fetch(`${BASE}/api/reports${path}`, { ...init, headers });
+}
+
+/** Render the saved report on the server and download it, named after its title. Throws on failure. */
+export async function downloadReport(id: number | string, title: string, fmt: ExportFormat) {
+  const res = await apiFetch(`/docs/${id}/export/?format=${fmt}`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(String(err.error ?? res.status));
+  }
+  const name = title.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim() || `report-${id}`;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${name}.${fmt}`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 export { BASE as API };

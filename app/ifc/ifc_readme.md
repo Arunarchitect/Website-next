@@ -22,9 +22,14 @@ Browser-based IFC viewer for Bonsai models, built with Next.js and [ifc-lite](ht
 | `landing.ts` | Where Walk puts you down (nearest level ground in view) and the glide to it |
 | `explain.ts` | Explain (labels one by one) and Identify (label at the crosshair) |
 | `sun.ts`, `useSun.ts`, `SunPanel.tsx` | Sun position, lighting, site location and north; state; panel |
+| `openables.ts` | Drawers and cupboard shutters that open in Walk and Fly, with a card listing what is inside |
 | `voice.ts` | Reads labels aloud with the browser's speech; picks a female English voice |
 | `labels.ts` | Label text: type name, class, size, material, description |
 | `electrical.ts` | Electrical labels: tag, comment and height above finished floor |
+| `elevations.ts` | Reads every room (`IfcSpace`): walls seen from inside, openings, furniture, switch boards, ceiling points, distances |
+| `elecPdf.ts` | Puts those on A3 sheets for the electrician (jsPDF): pictures with dimensions and notes |
+| `elecPicture.ts` | Draws the flat pictures and the perspective views from the meshes, on the CPU |
+| `RoomPicker.tsx` | Popup with a checkbox per room, before that PDF is made |
 | `sides.ts` | Distances along the wall from a board to the next object or the end of the wall |
 | `placing.ts` | Keeps label cards beside their object; used by Explain, Identify and electrical labels |
 | `overlay.ts` | Draws the on-screen labels and measurements into saved photos |
@@ -51,6 +56,8 @@ Each frame, in `draw()`: `ar.update()`, `motion.update()` (skipped during AR), m
 | Walk physics | Eye 1.6 m, steps up to 0.3 m. Each jump click adds about 0.9 m, also in the air. Gaps from about 1 m high are entered tucked. Doors are passable. |
 | Explain, Identify | Walk and Fly only. Objects within 12 m. Moving closes Explain. Speaker button reads aloud; the choice is remembered. |
 | Electrical labels | Switches, sockets, lights, fans. Other appliances are left out, as their socket is labelled. Text from `Tag` and the `Comments` property of any `*Elec*` property set, else `Description`. Modules within 9 cm share one card. Heights run from the floor finish (`IfcCovering` FLOORING within 15 cm of the storey level), else from the storey level. Side distances run to the nearest object, cross wall, or the end of the wall; curtains are ignored and doors count as openings. Ceiling lights and fans show the distance from the nearest wall in both directions instead of a height. |
+| Room pictures PDF | Electrical panel. "Perspective PDF": a view from above and a wide view towards each wall with points, notes beside it. "Drawings PDF": Cover with quantities and checks, a key plan per floor, then per room a flat colour picture of the ceiling and every wall, heights from FFL, distances, and notes with each module's `Comments`. Curtains, pipes and loose items away from the wall are left out of the pictures. Needs `IfcSpace`s. A point belongs to the space that contains it in the IFC, else to the room around it. A popup asks which rooms to include; cover and key plans always are. The distance at a point itself runs from its centre to the nearest door or window edge. Other distances start at a real corner, or at a door or window edge where a side is open. |
+| Drawers, shutters | Walk and Fly. Double-tap, the Open button within 2.5 m, or `E` in Walk. A drawer is an assembly with "drawer" in its name or type, and a part whose name or type has "front" ("18mm frontface"): that gives the direction. Everything in the assembly slides out, and so do loose objects lying inside its box. The card lists parts that are not `IfcSystemFurnitureElement` or handles. A shutter is a furniture part named "door" or "shutter", up to 8 cm thick, hinged on the side away from its handle. Open ones are walked through. Changing mode, opening a drawing or making the PDF closes them. |
 | Tilt look | Drag sideways to re-align |
 | Real walk | Drag to rotate, joystick to slide the model onto the site. No gravity or collision. |
 | Photo | 14–85 mm lenses, six ratios, portrait/landscape, Level, 2400 px long side |
@@ -61,7 +68,7 @@ IFC is Z-up, the renderer is Y-up: IFC `(x, y, z)` is renderer `(x, z, -y)`. Dis
 
 ## Keyboard
 
-`0` home, `F` focus, `H` hide, `I` isolate, `Esc` deselect, `W A S D` move, `Space` jump (Walk) or rise (Fly), `E` rise, `Q`/`C` sink, `Backspace` undo measurement.
+`0` home, `F` focus, `H` hide, `I` isolate, `Esc` deselect, `W A S D` move, `E` open or close the drawer you look at (Walk), `Space` jump (Walk) or rise (Fly), `E` rise, `Q`/`C` sink, `Backspace` undo measurement.
 
 ## Settings
 
@@ -71,6 +78,9 @@ IFC is Z-up, the renderer is Y-up: IFC `(x, y, z)` is renderer `(x, z, -y)`. Dis
 | `walk.ts` | `WALK_SPEED`, `STEP_HEIGHT`, `AIR_CONTROL`, `THROUGH_REACH`, `THROUGH_MAX`, `CLIMB`, `DIVE_SPEED` |
 | `explain.ts` | `MAX_LABELS`, `MAX_PER_KIND`, `REACH`, `STEP_MS` |
 | `electrical.ts` | `MAX_CARDS`, `BOARD_GAP`, `FINISH_REACH`, `SEE_GAP`, `KIND_OF` |
+| `elevations.ts` | `JOG`, `ON_WALL`, `NEAR`, `DEEPEST`, `OPEN_BELOW`, `UNSEEN` |
+| `elecPdf.ts` | `SCALES`, `LEFT`, `PX`, `CARD`, `COLOR` |
+| `openables.ts` | `REACH`, `PULL`, `MAX_PULL`, `SWING`, `MOVE_S`, and the name patterns `DRAWER`, `SHUTTER`, `FRONT`, `FITTING` |
 | `voice.ts` | `PREFER_ONLINE`, `RATE`, `PITCH` |
 | `arwalk.ts` | `EYE` (keep equal to `walk.ts`), `NUDGE` |
 | `capture.ts` | `LENSES`, `ASPECTS`, `LONG_SIDE`, `LABEL_SIDE` (label size in photos) |

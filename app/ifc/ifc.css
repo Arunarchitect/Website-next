@@ -247,6 +247,18 @@ div:has(> .ifc-page) { max-width: none; margin: 0; padding: 0; }
 @keyframes ifc-lbl-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .ifc-lbl { animation: none; } }
 
+/* ---------- Drawers and shutters (Walk and Fly) ---------- */
+.ifc-opencross { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; z-index: 4; }
+.ifc-openbtn { position: absolute; left: 50%; top: calc(50% + 26px); transform: translateX(-50%); z-index: 6; min-height: 44px; padding: 0 18px; border-radius: 999px; font-size: 14px; font-weight: 600; white-space: pre; touch-action: manipulation; }
+.ifc-openbtn:active { background: #4f46e5; }
+.ifc-inside { position: absolute; top: 66px; left: calc((100% - var(--side, 0px)) / 2); transform: translateX(-50%); z-index: 6; box-sizing: border-box; width: max-content; min-width: 190px; max-width: 260px; max-height: 40%; overflow: auto; padding: 8px 10px; font-size: 13px; }
+.ifc-inside-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; }
+.ifc-inside-head .ifc-act { flex: none; min-height: 34px; padding: 0 12px; }
+.ifc-inside-none { color: #a8a8ba; font-size: 12px; margin-top: 4px; }
+.ifc-inside-row { display: flex; width: 100%; min-height: 34px; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; padding: 0 8px; border: 0; border-radius: 8px; background: rgba(255,255,255,.07); font-size: 13px; text-align: left; overflow-wrap: anywhere; }
+.ifc-inside-row.on { background: #4f46e5; }
+.ifc-inside-row small { flex: none; color: #c8c8d8; font-variant-numeric: tabular-nums; }
+
 /* ---------- Electrical labels ---------- */
 .ifc-elec { width: max-content; max-width: 170px; padding: 3px 7px; border-radius: 6px; background: rgba(22,22,30,.88); border-left: 3px solid #fbbf24; color: #eee; font-size: 11px; line-height: 1.3; }
 .ifc-elec-h { color: #fde68a; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -264,3 +276,23 @@ div:has(> .ifc-page) { max-width: none; margin: 0; padding: 0; }
   .ifc-sun-place a { padding: 6px 0; }
 }
 
+/* Which rooms go into the electrician's PDF */
+.ifc-rooms { width: min(420px, calc(100vw - 24px)); max-height: min(680px, calc(100dvh - 24px)); margin: auto; padding: 0; overflow: hidden; border: 1px solid rgba(255,255,255,.14); border-radius: 14px; background: #1a1a22; color: #eee; color-scheme: dark; }
+.ifc-rooms::backdrop { background: rgba(0,0,0,.55); }
+.ifc-rooms form { display: flex; flex-direction: column; max-height: inherit; }
+.ifc-rooms-head { padding: 16px 16px 12px; border-bottom: 1px solid rgba(255,255,255,.1); }
+.ifc-rooms-head h3 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+.ifc-rooms-tools, .ifc-rooms-foot { display: flex; gap: 8px; }
+.ifc-rooms-tools { margin-top: 12px; }
+.ifc-rooms-list { flex: 1; min-height: 0; overflow: auto; padding: 4px 16px 8px; }
+.ifc-rooms fieldset { margin: 8px 0 0; padding: 0; border: 0; }
+.ifc-rooms label { display: flex; align-items: center; gap: 10px; min-height: 40px; padding-left: 14px; font-size: 14px; cursor: pointer; }
+.ifc-rooms label span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ifc-rooms label small { color: #a8a8ba; font-size: 12px; font-variant-numeric: tabular-nums; }
+.ifc-rooms label.ifc-rooms-storey { padding-left: 0; font-weight: 600; border-bottom: 1px solid rgba(255,255,255,.08); }
+.ifc-rooms input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: #6366f1; }
+.ifc-rooms-foot { padding: 12px 16px; border-top: 1px solid rgba(255,255,255,.1); }
+.ifc-rooms .ifc-act { color: #eee; cursor: pointer; }
+.ifc-rooms .ifc-act.on { background: #4f46e5; }
+.ifc-rooms .ifc-act:disabled { cursor: default; }
+.ifc-rooms :is(.ifc-act, input):focus-visible { outline: 2px solid #a5b4fc; outline-offset: 2px; }

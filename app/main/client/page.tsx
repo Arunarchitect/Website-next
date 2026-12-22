@@ -200,6 +200,23 @@ export default function DashClientPage() {
               </span>
             </Link>
 
+            {/* Reports */}
+            <Link href="/reports" className="client-product-card">
+              <div className="client-section-icon-wrapper">
+                <i className="ti ti-file-text" aria-hidden="true" />
+              </div>
+              <div className="client-section-info">
+                <p className="client-section-label">Reports</p>
+                <p className="client-section-description">
+                  Read and download the reports shared with you.
+                </p>
+              </div>
+              <span className="client-product-btn-go">
+                Go
+                <i className="ti ti-arrow-right" aria-hidden="true" />
+              </span>
+            </Link>
+
             {/* Estimate */}
             <Link href="/estimate" className="client-product-card">
               <div className="client-section-icon-wrapper">
