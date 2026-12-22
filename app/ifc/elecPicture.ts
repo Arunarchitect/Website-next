@@ -11,17 +11,80 @@ type Item = { id: number; pieces: Iterable<Piece> };
 const SMOOTH = 2; // drawn this much larger, then averaged
 const LIMIT = 9e6; // pixels before averaging
 const BACK = [234, 241, 248]; // seen through glass and openings
+const GHOST = 0.22; // how solid the things in front of a point are drawn
+const GHOST_LINE = 0.55; // ...and their outlines
 const STEP = 0.025; // metres; a jump in depth this big gets a line
 
-export function drawPicture(items: Item[], project: Projection, wide: number, high: number, perMetre: number, inside?: (x: number, y: number) => boolean): Picture {
-  return draw(items, project, null, wide, high, perMetre, inside);
+export function drawPicture(items: Item[], project: Projection, wide: number, high: number, perMetre: number, inside?: (x: number, y: number) => boolean, faded?: Set<number>): Picture {
+  return draw(items, project, null, wide, high, perMetre, inside, faded);
 }
 
 // Standing at `eye`, looking along `forward`. The picture covers x0..x1 and y0..y1, measured in metres
 // on a plane `distance` in front of the eye; nothing nearer than `near` is drawn.
 export type V3N = [number, number, number];
 export type Camera = { eye: V3N; right: V3N; up: V3N; forward: V3N; distance: number; near: number; x0: number; x1: number; y0: number; y1: number };
-export const drawView = (items: Item[], c: Camera, perMetre: number): Picture => draw(items, null, c, c.x1 - c.x0, c.y1 - c.y0, perMetre);
+export const drawView = (items: Item[], c: Camera, perMetre: number, faded?: Set<number>): Picture => draw(items, null, c, c.x1 - c.x0, c.y1 - c.y0, perMetre, undefined, faded);
+
+// Which things stand between two places? Pairs of points in the model (plan x, plan y, height).
+// The last few centimetres do not count: that is the finish the switch is set in.
+const FINISH = 0.04;
+export function between(items: Item[], sight: [V3N, V3N][]): Set<number> {
+  const found = new Set<number>();
+  const rays = sight.map(([a, b]) => {
+    const d: V3N = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const l = Math.hypot(...d) || 1;
+    return { a, d: [d[0] / l, d[1] / l, d[2] / l] as V3N, l: l - FINISH };
+  });
+  for (const { id, pieces } of items)
+    search: for (const q of pieces) {
+      const o = q.origin ?? [0, 0, 0];
+      const lo = [Infinity, Infinity, Infinity];
+      const hi = [-Infinity, -Infinity, -Infinity];
+      const at = (i: number): V3N => [q.positions[i * 3] + o[0], -(q.positions[i * 3 + 2] + o[2]), q.positions[i * 3 + 1] + o[1]];
+      for (let i = 0; i < q.positions.length / 3; i++) {
+        const p = at(i);
+        for (let k = 0; k < 3; k++) {
+          lo[k] = Math.min(lo[k], p[k]);
+          hi[k] = Math.max(hi[k], p[k]);
+        }
+      }
+      for (const { a, d, l } of rays) {
+        let t0 = 0;
+        let t1 = l;
+        for (let k = 0; k < 3; k++) {
+          if (Math.abs(d[k]) < 1e-9) {
+            if (a[k] < lo[k] || a[k] > hi[k]) t1 = -1;
+            continue;
+          }
+          const [u, v] = [(lo[k] - a[k]) / d[k], (hi[k] - a[k]) / d[k]];
+          t0 = Math.max(t0, Math.min(u, v));
+          t1 = Math.min(t1, Math.max(u, v));
+        }
+        if (t0 > t1 + 1e-6) continue;
+        const n = q.indices?.length ?? q.positions.length / 3;
+        for (let i = 0; i + 2 < n; i += 3) {
+          const [A, B, C] = [0, 1, 2].map((k) => at(q.indices ? q.indices[i + k] : i + k));
+          const e: V3N = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];
+          const f: V3N = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+          const h: V3N = [d[1] * f[2] - d[2] * f[1], d[2] * f[0] - d[0] * f[2], d[0] * f[1] - d[1] * f[0]];
+          const det = along(e, ...h);
+          if (Math.abs(det) < 1e-12) continue;
+          const s: V3N = [a[0] - A[0], a[1] - A[1], a[2] - A[2]];
+          const u = along(s, ...h) / det;
+          if (u < 0 || u > 1) continue;
+          const g: V3N = [s[1] * e[2] - s[2] * e[1], s[2] * e[0] - s[0] * e[2], s[0] * e[1] - s[1] * e[0]];
+          const v = along(d, ...g) / det;
+          if (v < 0 || u + v > 1) continue;
+          const t = along(f, ...g) / det;
+          if (t > 0 && t < l) {
+            found.add(id);
+            break search;
+          }
+        }
+      }
+    }
+  return found;
+}
 
 const along = (a: V3N, x: number, y: number, z: number) => a[0] * x + a[1] * y + a[2] * z;
 // Where a model point lands on that plane; null when it is behind the near limit.
@@ -33,17 +96,21 @@ export function seeAt(c: Camera, x: number, y: number, z: number): P2 | null {
   return [along(c.right, dx, dy, dz) * k - c.x0, along(c.up, dx, dy, dz) * k - c.y0];
 }
 
-function draw(items: Item[], project: Projection | null, camera: Camera | null, wide: number, high: number, perMetre: number, inside?: (x: number, y: number) => boolean): Picture {
+function draw(items: Item[], project: Projection | null, camera: Camera | null, wide: number, high: number, perMetre: number, inside?: (x: number, y: number) => boolean, faded?: Set<number>): Picture {
   const scale = Math.min(perMetre * SMOOTH, Math.sqrt(LIMIT / Math.max(wide * high, 0.01)));
   const W = Math.max(2, Math.round((wide * scale) / SMOOTH)) * SMOOTH;
   const H = Math.max(2, Math.round((high * scale) / SMOOTH)) * SMOOTH;
   const kx = W / wide;
   const ky = H / high;
   const n = W * H;
-  const depth = new Float32Array(n).fill(Infinity);
-  const owner = new Int32Array(n);
-  const face = new Uint8Array(n); // which way the surface looks
-  const rgb = new Float32Array(n * 3);
+  const layer = () => ({
+    depth: new Float32Array(n).fill(Infinity),
+    owner: new Int32Array(n),
+    face: new Uint8Array(n), // which way the surface looks
+    rgb: new Float32Array(n * 3),
+  });
+  const base = layer();
+  let { depth, owner, face, rgb } = base; // what is being drawn on
   for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) rgb[i * 3 + c] = BACK[c];
 
   // One triangle; `glass` blends over what is already behind it.
@@ -198,11 +265,12 @@ function draw(items: Item[], project: Projection | null, camera: Camera | null, 
     const l = [...pieces].filter(visible);
     return l.length ? [{ id, pieces: l }] : [];
   });
-  const pass = (glass: boolean) => {
-    for (const { id, pieces } of shown)
+  const pass = (glass: boolean, ghosts = false) => {
+    for (const { id, pieces } of shown) {
+      if ((faded?.has(id) ?? false) !== ghosts) continue;
       for (const q of pieces) {
         const color = q.color ?? [0.8, 0.8, 0.8, 1];
-        if (color[3] < 0.95 !== glass) continue;
+        if (!ghosts && color[3] < 0.95 !== glass) continue;
         const o = q.origin ?? [0, 0, 0];
         const count = q.indices?.length ?? q.positions.length / 3;
         for (let i = 0; i + 2 < count; i += 3) {
@@ -224,32 +292,55 @@ function draw(items: Item[], project: Projection | null, camera: Camera | null, 
           else inView(id, corner, color, glass);
         }
       }
+    }
   };
   pass(false);
   pass(true);
+  const dark = outlines();
+  // Things in front of a point go on a sheet of their own, laid over the rest as if they were glass.
+  if (shown.some(({ id }) => faded?.has(id))) {
+    const ghost = layer();
+    ({ depth, owner, face, rgb } = ghost);
+    pass(false, true);
+    const lines = outlines();
+    ({ depth, owner, face, rgb } = base);
+    for (let i = 0; i < n; i++) {
+      const line = lines[i] > 0;
+      // In a flat picture the top and left outlines fall on the pixel just outside the object.
+      const rim = line && !camera && (ghost.depth[i + 1] < depth[i + 1] || ghost.depth[i + W] < depth[i + W]);
+      if (!(ghost.depth[i] < depth[i]) && !rim) continue;
+      const k = line ? GHOST_LINE : GHOST;
+      const shade = dark[i] === 2 ? 0.35 : dark[i] ? 0.72 : 1;
+      dark[i] = 0;
+      for (let c = 0; c < 3; c++) rgb[i * 3 + c] = rgb[i * 3 + c] * shade * (1 - k) + ghost.rgb[i * 3 + c] * (line ? 0.3 : 1) * k;
+    }
+  }
 
   // Lines where one object ends, a surface turns, or something stands in front.
-  const dark = new Uint8Array(n);
-  for (let y = 0; y < H - 1; y++)
-    for (let x = 0; x < W - 1; x++) {
-      const i = y * W + x;
-      for (let step = 0; step < 2; step++) {
-        const j = step ? i + W : i + 1;
-        if (camera) {
-          // A slanting floor changes depth from pixel to pixel; only a break in that change is an edge.
-          const h = step ? i - W : i - 1;
-          if (h < 0 || (depth[i] === Infinity && depth[j] === Infinity)) continue;
-          const bend = Math.abs(depth[h] - 2 * depth[i] + depth[j]) / (depth[i] * depth[i]);
-          if (!(bend < STEP * 2)) dark[i] = 2;
-          else if (face[i] !== face[j]) dark[i] = owner[i] !== owner[j] ? 2 : Math.max(dark[i], 1);
-          else if (owner[i] !== owner[j] && bend > 0.004) dark[i] = Math.max(dark[i], 1);
-          continue;
+  function outlines() {
+    const dark = new Uint8Array(n);
+    for (let y = 0; y < H - 1; y++)
+      for (let x = 0; x < W - 1; x++) {
+        const i = y * W + x;
+        for (let step = 0; step < 2; step++) {
+          const j = step ? i + W : i + 1;
+          if (camera) {
+            // A slanting floor changes depth from pixel to pixel; only a break in that change is an edge.
+            const h = step ? i - W : i - 1;
+            if (h < 0 || (depth[i] === Infinity && depth[j] === Infinity)) continue;
+            const bend = Math.abs(depth[h] - 2 * depth[i] + depth[j]) / (depth[i] * depth[i]);
+            if (!(bend < STEP * 2)) dark[i] = 2;
+            else if (face[i] !== face[j]) dark[i] = owner[i] !== owner[j] ? 2 : Math.max(dark[i], 1);
+            else if (owner[i] !== owner[j] && bend > 0.004) dark[i] = Math.max(dark[i], 1);
+            continue;
+          }
+          const jump = Math.abs(depth[i] - depth[j]) > STEP;
+          if ((owner[i] !== owner[j] && (jump || face[i] !== face[j] || Math.abs(depth[i] - depth[j]) > 0.004)) || jump) dark[i] = 2;
+          else if (face[i] !== face[j] && dark[i] < 1) dark[i] = 1;
         }
-        const jump = Math.abs(depth[i] - depth[j]) > STEP;
-        if ((owner[i] !== owner[j] && (jump || face[i] !== face[j] || Math.abs(depth[i] - depth[j]) > 0.004)) || jump) dark[i] = 2;
-        else if (face[i] !== face[j] && dark[i] < 1) dark[i] = 1;
       }
-    }
+    return dark;
+  }
 
   const width = W / SMOOTH;
   const height = H / SMOOTH;

@@ -4,8 +4,8 @@
 import type { jsPDF } from "jspdf";
 import { dot, planAxes, unit } from "./elevations";
 import type { CeilingPoint, ElecSheets, P2, Piece, Point, Room, Wall } from "./elevations";
-import { drawPicture, drawView, insidePolygon, seeAt } from "./elecPicture";
-import type { Camera, Picture } from "./elecPicture";
+import { between, drawPicture, drawView, insidePolygon, seeAt } from "./elecPicture";
+import type { Camera, Picture, V3N } from "./elecPicture";
 
 // ---------- Tuning ----------
 const W = 420; // A3 landscape, mm
@@ -127,6 +127,23 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
 
   const picture = (q: Picture, x: number, y: number, w: number, h: number) =>
     doc.addImage((o.jpeg ?? jpeg)(q), "JPEG", x, y, w, h);
+  // Furniture and the like in front of the switches, sockets and lights of a wall. `from` is where
+  // each place is looked at from.
+  const inFront = (r: Room, w: Wall, ids: number[], from: (at: V3N) => V3N): Set<number> => {
+    const points = on(r, w).filter((p) => p.kind !== "equipment");
+    const own = new Set(r.points.flatMap((p) => (p.kind === "equipment" ? [] : p.items.map((f) => f.id))));
+    const sight = points.flatMap((p) => {
+      const off = dot([p.at[0] - w.a[0], p.at[1] - w.a[1]], w.n); // how far the plate is from the wall line
+      return p.rects.flatMap((q) =>
+        [[0.5, 0.5], [0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]].map(([u, v]): [V3N, V3N] => {
+          const s = q.s0 + (q.s1 - q.s0) * u;
+          const at: V3N = [w.a[0] + w.t[0] * s + w.n[0] * off, w.a[1] + w.t[1] * s + w.n[1] * off, r.ffl + q.h0 + (q.h1 - q.h0) * v];
+          return [from(at), at];
+        }),
+      );
+    });
+    return sight.length ? between(items(ids.filter((id) => !r.structure.has(id) && !own.has(id))), sight) : new Set();
+  };
   const items = (ids: number[]) => ids.map((id) => ({ id, pieces: o.piecesOf(id) ?? [] }));
   // Text on a picture: on a white patch, so it reads on any colour.
   const patch = (t: string, x: number, y: number, size: number, c: Rgb, turned = false) => {
@@ -463,7 +480,8 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
       const q: P2 = [px - w.a[0], py - w.a[1]];
       return [dot(q, w.t), z - r.ffl - low, dot(q, w.n)];
     };
-    picture(drawPicture(items(w.scene), view, w.length, r.top - low, PX * k), x0, top, x1 - x0, base - top);
+    const faded = inFront(r, w, w.scene, (at) => [at[0] - w.n[0] * 3, at[1] - w.n[1] * 3, at[2]]);
+    picture(drawPicture(items(w.scene), view, w.length, r.top - low, PX * k, undefined, faded), x0, top, x1 - x0, base - top);
     for (const [a, b] of w.gaps)
       if ((b - a) * k > 12) {
         font(7, false, GREY);
@@ -813,11 +831,11 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
   }
 
   // Picture in its box; returns where a model point is on the paper.
-  function viewPicture(r: Room, c: Camera, ids: number[], y: number) {
+  function viewPicture(r: Room, c: Camera, ids: number[], y: number, faded?: Set<number>) {
     const k = Math.min(PIC_W / (c.x1 - c.x0), (ROW - 14) / (c.y1 - c.y0));
     const [w, h] = [(c.x1 - c.x0) * k, (c.y1 - c.y0) * k];
     const box: Box = { x: M + 4 + (PIC_W - w) / 2, y: y + 10 + (ROW - 14 - h) / 2, w, h };
-    picture(drawView(items(ids), c, PX * k), box.x, box.y, w, h);
+    picture(drawView(items(ids), c, PX * k, faded), box.x, box.y, w, h);
     stroke(INK, 0.3);
     doc.rect(box.x, box.y, w, h);
     const to = (px: number, py: number, z: number): P2 | null => {
@@ -892,7 +910,13 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
     font(10, true);
     say(`Towards wall ${w.name}`, M + 4, y + 6.8);
     const c = wallCamera(r, w);
-    const { box, to, k } = viewPicture(r, c, r.around, y);
+    // Behind the near limit nothing is drawn, so nothing there can be in the way either.
+    const faded = inFront(r, w, r.around, (at) => {
+      const d: V3N = [at[0] - c.eye[0], at[1] - c.eye[1], at[2] - c.eye[2]];
+      const s = c.near / (d[0] * c.forward[0] + d[1] * c.forward[1] + d[2] * c.forward[2]);
+      return [c.eye[0] + d[0] * s, c.eye[1] + d[1] * s, c.eye[2] + d[2] * s];
+    });
+    const { box, to, k } = viewPicture(r, c, r.around, y, faded);
     const n = r.walls.length;
     const taken: Box[] = [];
     // The walls at the sides, by letter.
@@ -1062,6 +1086,7 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
             "The letters in circles name the walls. They run clockwise.",
             "The number at a point is explained in the note with the same number, beside the picture.",
           ]),
+      "Furniture or equipment in front of a switch, socket or wall light is drawn see-through.",
       "Heights run from the finished floor (FFL) to the centre of the plate. Distances start at the corner or edge named in the note.",
       "The distance written at a point itself is from its centre to the nearest door or window edge.",
       "Distances are from the wall face in the model. Tiles or extra plaster on a side wall reduce them by their thickness.",

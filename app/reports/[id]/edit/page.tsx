@@ -5,7 +5,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { defaultUrlTransform } from "react-markdown";
-import type { EditorView } from "@uiw/react-codemirror";
 import {
   apiFetch as api,
   downloadReport,
@@ -21,18 +20,24 @@ import {
   useDark,
   useToast,
 } from "../../ui";
-import { copyText, type ReportImage, type Section } from "../ReportJsonTool";
-import SectionCard, { type ViewMode } from "../SectionCard";
+import type { ReportImage, Section } from "../ReportJsonTool";
+import SectionCard from "../SectionCard";
+import EditorToolbar from "../EditorToolbar";
+import type {
+  EditMode,
+  EditorCommand,
+  EditorHandle,
+  EditorState,
+} from "../editorTypes";
 import AiAssistant from "../AiAssistant";
 import "../../reports.css";
 
 type SaveState = "idle" | "saving" | "error";
 const AUTOSAVE_MS = 1200;
 
-const headingOf = (c: string) => c.match(/^#{1,6}\s+(.+)$/m)?.[1].trim();
+const MODE_KEY = "rp-edit-mode";
 
-// small buttons under each image thumbnail
-const miniBtn: React.CSSProperties = { padding: "2px 6px", fontSize: 11 };
+const headingOf = (c: string) => c.match(/^#{1,6}\s+(.+)$/m)?.[1].trim();
 
 export default function ReportEditPage() {
   return (
@@ -56,7 +61,8 @@ function ReportEditor() {
   const [images, setImages] = useState<ReportImage[]>([]);
   const [dirty, setDirty] = useState<Set<number>>(new Set());
   const [saveState, setSaveState] = useState<SaveState>("idle");
-  const [mode, setMode] = useState<ViewMode>("split");
+  const [mode, setMode] = useState<EditMode>("visual");
+  const [tools, setTools] = useState<EditorState | null>(null);
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const [activeId, setActiveId] = useState<number | null>(null);
   const [ai, setAi] = useState<{ scope: number | null } | null>(null);
@@ -75,7 +81,7 @@ function ReportEditor() {
   const dirtyRef = useRef<Set<number>>(new Set());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inflight = useRef<Promise<boolean> | null>(null);
-  const views = useRef(new Map<number, EditorView>());
+  const views = useRef(new Map<number, EditorHandle>());
   const replaceInput = useRef<HTMLInputElement>(null);
   const replaceFor = useRef<number | null>(null);
 
@@ -118,6 +124,9 @@ function ReportEditor() {
   const flush = useCallback(async (): Promise<boolean> => {
     if (timer.current) clearTimeout(timer.current);
     if (inflight.current) await inflight.current;
+    // the visual editor reports typing with a short delay; collect what is pending
+    views.current.forEach((h) => h.isConnected() && h.sync?.());
+    if (timer.current) clearTimeout(timer.current);
 
     const ids = [...dirtyRef.current];
     if (!ids.length) return true;
@@ -217,32 +226,23 @@ function ReportEditor() {
 
   const updateSection = useCallback(
     (sid: number, patch: Partial<Section>) => {
-      setSections((prev) =>
-        prev.map((s) => (s.id === sid ? { ...s, ...patch } : s)),
+      // the ref is updated at once so that a save started now sends the new text
+      sectionsRef.current = sectionsRef.current.map((s) =>
+        s.id === sid ? { ...s, ...patch } : s,
       );
+      setSections(sectionsRef.current);
       markDirty([sid]);
     },
     [markDirty],
   );
 
-  const onTitle = useCallback(
-    (sid: number, title: string) => updateSection(sid, { title }),
-    [updateSection],
-  );
-
-  // the section title is only a label: let it follow the first heading while they match
+  // the section name in the outline is the first heading of its text
   const onContent = useCallback(
     (sid: number, content: string) => {
-      const cur = sectionsRef.current.find((s) => s.id === sid);
-      if (!cur) return;
-      const prevH = headingOf(cur.content);
-      const nextH = headingOf(content);
-      const follow =
-        nextH &&
-        (!cur.title || cur.title === "New section" || cur.title === prevH);
+      const heading = headingOf(content)?.replace(/[*_`\\]/g, "");
       updateSection(
         sid,
-        follow ? { content, title: nextH.slice(0, 200) } : { content },
+        heading ? { content, title: heading.slice(0, 200) } : { content },
       );
     },
     [updateSection],
@@ -358,23 +358,48 @@ function ReportEditor() {
 
   // ── images ──────────────────────────────────────────────────────────────
 
-  const onEditor = useCallback((sid: number, view: EditorView) => {
-    views.current.set(sid, view);
+  const onEditor = useCallback((sid: number, handle: EditorHandle) => {
+    views.current.set(sid, handle);
+  }, []);
+
+  const onState = useCallback((sid: number, state: EditorState) => {
+    if (sid === activeRef.current) setTools(state);
+  }, []);
+
+  const onCommand = (command: EditorCommand) => {
+    const handle = activeId == null ? undefined : views.current.get(activeId);
+    if (!handle?.run || !handle.isConnected()) return;
+    if (command !== "link") return handle.run(command);
+    if (!tools?.hasSelection)
+      return toast("Select the words you want to link first.");
+    const href = window.prompt("Link address", "https://")?.trim();
+    if (href && href !== "https://") handle.run("link", href);
+  };
+
+  const changeMode = (next: EditMode) => {
+    views.current.forEach((h) => h.isConnected() && h.sync?.());
+    setMode(next);
+    try {
+      localStorage.setItem(MODE_KEY, next);
+    } catch {
+      /* private window: the choice just isn't remembered */
+    }
+  };
+
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(MODE_KEY) === "markdown") setMode("markdown");
+    } catch {
+      /* ignore */
+    }
   }, []);
 
   // insert at the cursor if the editor is open, otherwise append to the section
   const insertMarkdown = useCallback(
     (sid: number, text: string) => {
       const view = views.current.get(sid);
-      if (view && view.dom.isConnected) {
-        const { from, to } = view.state.selection.main;
-        const lineStart = view.state.doc.lineAt(from).from;
-        const insert = `${from === lineStart ? "" : "\n"}${text}\n`;
-        view.dispatch({
-          changes: { from, to, insert },
-          selection: { anchor: from + insert.length },
-        });
-        view.focus();
+      if (view?.isConnected()) {
+        view.insert(text);
         return;
       }
       const cur = sectionsRef.current.find((s) => s.id === sid);
@@ -412,8 +437,10 @@ function ReportEditor() {
   );
 
   const insertExisting = (img: ReportImage) => {
-    const target = activeId ?? sections[sections.length - 1]?.id;
+    const target = sections.length ? (activeId ?? sections[0].id) : null;
     if (target == null) return toast("Add a section first.", "error");
+    if (activeId == null)
+      return toast("Click in the text where the picture should go first.");
     insertMarkdown(target, img.markdown);
     toast(
       `Inserted into “${sections.find((s) => s.id === target)?.title || "section"}”`,
@@ -659,24 +686,12 @@ function ReportEditor() {
 
         <div className="rp-topbar-actions">
           {pill}
-          <div className="rp-seg" role="group" aria-label="Editor layout">
-            {(["write", "split", "preview"] as const).map((m) => (
-              <button
-                key={m}
-                aria-pressed={mode === m}
-                onClick={() => setMode(m)}
-              >
-                {m === "write" ? "Write" : m === "split" ? "Split" : "Preview"}
-              </button>
-            ))}
-          </div>
           <button className="rp-btn" onClick={() => setAi({ scope: null })}>
             <Icon name="sparkles" /> AI assistant
           </button>
           <Menu
-            label={exporting ? `Rendering ${exporting}…` : "Export"}
-            icon="download"
-            disabled={!!exporting}
+            label={exporting ? `Rendering ${exporting}…` : "More"}
+                        disabled={!!exporting}
           >
             <button
               className="rp-menu-item"
@@ -713,6 +728,15 @@ function ReportEditor() {
             >
               Open PDF in new tab
             </button>
+            <button
+              className="rp-menu-item rp-menu-split"
+              role="menuitem"
+              onClick={() =>
+                changeMode(mode === "visual" ? "markdown" : "visual")
+              }
+            >
+              {mode === "visual" ? "Edit as Markdown" : "Back to the visual editor"}
+            </button>
           </Menu>
           <Link
             href={`/reports/${id}`}
@@ -722,6 +746,24 @@ function ReportEditor() {
             <Icon name="eye" /> View report
           </Link>
         </div>
+
+        {mode === "visual" ? (
+          <EditorToolbar
+            state={tools}
+            disabled={
+              activeId == null || !views.current.get(activeId)?.isConnected()
+            }
+            onCommand={onCommand}
+            onPicture={(f) => activeId != null && onUpload(activeId, f)}
+          />
+        ) : (
+          <button
+            className="rp-pill rp-pill-warn"
+            onClick={() => changeMode("visual")}
+          >
+            Editing as Markdown. Switch back to the visual editor
+          </button>
+        )}
       </header>
 
       <div className="rp-body">
@@ -786,72 +828,59 @@ function ReportEditor() {
 
           <details className="rp-images" open>
             <summary>
-              Images{images.length ? ` (${images.length})` : ""}
+              Pictures{images.length ? ` (${images.length})` : ""}
             </summary>
             {images.length === 0 ? (
               <p className="rp-hint" style={{ margin: "8px 8px 0" }}>
-                Paste or drop an image into any section to upload it.
+                Paste or drop a picture into the text, or use Picture in the toolbar.
               </p>
             ) : (
               <>
                 <div className="rp-thumbs">
                   {images.map((img) => (
                     <div className="rp-thumb" key={img.id}>
-                      <button
-                        onClick={() => insertExisting(img)}
-                        title={`Insert ${img.markdown} at the cursor`}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={img.url} alt={img.caption} />
-                        <span>{img.caption}</span>
-                      </button>
-                      <button
-                        className="rp-thumb-copy"
-                        aria-label={`Copy reference for ${img.caption}`}
-                        title="Copy reference"
-                        onClick={async () =>
-                          toast(
-                            (await copyText(img.markdown))
-                              ? `Copied ${img.markdown}`
-                              : "Couldn't copy to the clipboard.",
-                            "info",
-                          )
-                        }
-                      >
-                        <Icon name="copy" size={12} />
-                      </button>
-                      <div style={{ display: "flex", gap: 4, marginTop: 4 }}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={img.url} alt="" />
+                      <span title={img.caption}>{img.caption}</span>
+                      <div className="rp-thumb-actions">
                         <button
-                          className="rp-btn"
-                          style={miniBtn}
-                          onClick={() => renameImage(img)}
+                          className="rp-thumb-insert"
+                          onClick={() => insertExisting(img)}
+                          title="Insert at the cursor"
                         >
-                          Rename
+                          Insert
                         </button>
                         <button
-                          className="rp-btn"
-                          style={miniBtn}
+                          className="rp-icon-btn"
+                          onClick={() => renameImage(img)}
+                          title="Change caption"
+                          aria-label={`Change caption of ${img.caption}`}
+                        >
+                          <Icon name="pencil" size={14} />
+                        </button>
+                        <button
+                          className="rp-icon-btn"
                           onClick={() => {
                             replaceFor.current = img.id;
                             replaceInput.current?.click();
                           }}
+                          title="Replace with another file"
+                          aria-label={`Replace ${img.caption}`}
                         >
-                          Replace
+                          <Icon name="swap" size={14} />
                         </button>
                         <button
-                          className="rp-btn rp-danger"
-                          style={miniBtn}
+                          className="rp-icon-btn rp-del"
                           onClick={() => setImgToDelete(img)}
+                          title="Delete"
+                          aria-label={`Delete ${img.caption}`}
                         >
-                          Delete
+                          <Icon name="trash" size={14} />
                         </button>
                       </div>
                     </div>
                   ))}
                 </div>
-                <p className="rp-hint" style={{ margin: "8px 8px 0" }}>
-                  Click a picture to insert it at the cursor.
-                </p>
               </>
             )}
           </details>
@@ -870,7 +899,6 @@ function ReportEditor() {
               active={s.id === activeId}
               dark={dark}
               urlTransform={urlTransform}
-              onTitle={onTitle}
               onContent={onContent}
               onToggle={onToggle}
               onMove={onMove}
@@ -879,6 +907,7 @@ function ReportEditor() {
               onUpload={onUpload}
               onActive={setActiveId}
               onEditor={onEditor}
+              onState={onState}
             />
           ))}
           <button className="rp-add" onClick={() => addSection()}>
@@ -968,4 +997,4 @@ function ReportEditor() {
       )}
     </>
   );
-}
+}

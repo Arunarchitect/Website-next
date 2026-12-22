@@ -78,6 +78,7 @@ export type Room = {
   ceiling: CeilingPoint[];
   overhead: number[]; // elements in the picture of the ceiling
   around: number[]; // everything to be seen from inside the room
+  structure: Set<number>; // walls, slabs and the like among those: never drawn see-through
   lid: Set<number>; // ceiling and what is above it, lifted off for the view from above
   refX: { v: number; label: string } | null; // walls the ceiling points are set out from
   refY: { v: number; label: string } | null;
@@ -268,6 +269,7 @@ const DOORS = new Set(["IFCDOOR", "IFCDOORSTANDARDCASE"]);
 const WINDOWS = new Set(["IFCWINDOW", "IFCWINDOWSTANDARDCASE"]);
 // Not in the pictures: not physical, outside, or run inside walls. Curtains would hide the wall.
 const UNSEEN = /^IFC(SPACE|OPENING|ANNOTATION|GRID|VIRTUAL|SITE|BUILDINGELEMENTPROXY|VEHICLE|GEOGRAPHIC|EARTHWORKS|FOOTING|PILE|PIPE|DUCT|CABLE|VALVE|DISTRIBUTIONCHAMBER|TANK|BOREHOLE|ELEMENTASSEMBLY)|(TYPE|STYLE)$/;
+const STRUCTURE = /WALL|COLUMN|SLAB|ROOF|BEAM|DOOR|WINDOW/;
 const EQUIPMENT = new Set(["IFCELECTRICAPPLIANCE", "IFCUNITARYEQUIPMENT", "IFCBOILER", "IFCPUMP"]);
 
 export function readSheets({ model: m, data, boxOf, piecesOf, skip }: SheetSource): ElecSheets {
@@ -365,6 +367,7 @@ export function readSheets({ model: m, data, boxOf, piecesOf, skip }: SheetSourc
       ceiling: [],
       overhead: [],
       around: [],
+      structure: new Set(),
       lid: new Set(),
       refX: null,
       refY: null,
@@ -699,6 +702,7 @@ export function readSheets({ model: m, data, boxOf, piecesOf, skip }: SheetSourc
 
     const inSight = seen.filter(({ box: b }) => b.max.x > lo[0] - SIGHT && b.min.x < hi[0] + SIGHT && -b.min.z > lo[1] - SIGHT && -b.max.z < hi[1] + SIGHT && b.max.y > r.y0 - 0.4 && b.min.y < r.y1 + 0.8);
     r.around = inSight.map(({ id }) => id);
+    r.structure = new Set(inSight.filter(({ type }) => STRUCTURE.test(type)).map(({ id }) => id));
     r.lid = new Set(inSight.filter(({ box: b, type }) => (/COVERING|SLAB|ROOF|BEAM|MEMBER/.test(type) ? b.min.y - r.ffl > Math.min(1.9, r.top - 0.6) : b.min.y - r.ffl > r.top - 0.1 && !/LIGHT|LAMP|FAN|APPLIANCE/.test(type))).map(({ id }) => id));
 
     const where = `${r.no} ${r.name}`;

@@ -1016,7 +1016,8 @@ export function useIfcViewer(file: File) {
         openables.update(
           (modeRef.current === "walk" || modeRef.current === "fly") &&
             !ar.active &&
-            !measure.active,
+            !measure.active &&
+            !explainIds, // its labels need the room
           modeRef.current === "walk",
         );
         renderer.render({

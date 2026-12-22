@@ -1,7 +1,7 @@
 // FILE: app/reports/[id]/page.tsx   (READER page: what clients see; the editor is in edit/page.tsx)
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
@@ -20,7 +20,7 @@ const COMPONENTS: Components = {
     <span className="rp-fig">
       <a href={typeof src === "string" ? src : undefined} target="_blank" rel="noreferrer" title="Open full size">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt={alt ?? ""} loading="lazy" />
+        <img src={src} alt={alt ?? ""} />
       </a>
       {alt && alt !== "Pasted image" && <span className="rp-figcap">{alt}</span>}
     </span>
@@ -112,6 +112,18 @@ function ReportReader() {
     return () => io.disconnect();
   }, [sections]);
 
+  // contents link: close the list on small screens, then scroll smoothly to the section
+  const goTo = (e: MouseEvent<HTMLAnchorElement>, sectionId: number) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return; // open in a new tab as usual
+    const el = document.getElementById(`section-${sectionId}`);
+    if (!el) return;
+    e.preventDefault();
+    e.currentTarget.closest("details")?.removeAttribute("open");
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+    window.history.replaceState(null, "", `#section-${sectionId}`);
+  };
+
   const download = async (fmt: ExportFormat) => {
     if (!report) return;
     setExporting(fmt);
@@ -145,7 +157,11 @@ function ReportReader() {
     <ol className="rp-toc">
       {sections.map((s) => (
         <li key={s.id}>
-          <a href={`#section-${s.id}`} aria-current={s.id === activeId ? "true" : undefined}>
+          <a
+            href={`#section-${s.id}`}
+            aria-current={s.id === activeId ? "true" : undefined}
+            onClick={(e) => goTo(e, s.id)}
+          >
             {s.heading}
           </a>
         </li>

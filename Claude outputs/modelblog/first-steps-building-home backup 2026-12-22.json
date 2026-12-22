@@ -1,0 +1,56 @@
+{
+ "id": 1,
+ "slug": "first-steps-building-home",
+ "category": "Architecture",
+ "tags": ["Home Design", "Architecture", "House Construction", "Kerala Homes", "Planning"],
+ "readingTimeMinutes": 0,
+ "publishedAt": "2026-05-14",
+ "featured": true,
+ "coverAccent": "#166534",
+ "coverImageId": "land-image",
+ "authors": [
+  {"id": "arun-ravikumar", "name": "Arun Ravikumar", "role": "Editorial", "title": "Architect, Kerala", "avatarInitials": "AR", "avatarColor": "#4338ca", "bio": "Test Bio"},
+  {"id": "aiswarya_syamala", "name": "Aiswarya Syamala", "role": "Editorial", "title": "Editor", "avatarInitials": "AS", "avatarColor": "#4338ca", "bio": "Content Specialist"}
+ ],
+ "images": [
+  {"id": "land-image", "src": "https://api.modelflick.com/media/blog/1000334603.jpg", "orientation": "landscape", "alt": {"en": "land-image"}, "caption": {"en": "testtstts"}, "reference": {"en": ""}}
+ ],
+ "translations": {
+  "en": {
+   "language": "en",
+   "title": "Before you Build : First Steps to Planning your Dream Home",
+   "subtitle": "A practical guide to starting your home-building journey the right way.",
+   "excerpt": "Every dream home has a story, and that story begins with a vision. Transforming that vision into reality requires thoughtful planning and a clear understanding of the journey ahead. The foundation of an exceptional home is not laid with bricks and concrete alone; rather, it is built through the choices made during the earliest stages of planning. With the right preparation, building your dream home can be a journey filled with confidence and excitement.",
+   "sections": [
+    {"id": "kyb", "title": "Know Your Budget", "blocks": [
+      {"order": 0, "type": "paragraph", "text": "A dream home begins with a vision, [ref:1]but turning that vision into reality[/ref] requires a well-planned budget. The first step is understanding how much you can comfortably invest in your home. Knowing your financial limits allows you to prioritize what matters most and make better decisions without compromising your vision. It is essential to align your ideas and aspirations with a realistic budget during the planning process. Establishing a practical budget assures a smoother construction journey.", "imageId": "", "inlineRefs": []},
+      {"order": 1, "type": "paragraph", "text": "Working closely with an architect during the planning stage can help align design aspirations with financial realities. Thoughtful design decisions, efficient space planning, and appropriate material selections can maximize value while keeping costs under control. Construction projects often involve unforeseen expenses, and maintaining a financial buffer can help avoid unnecessary stress during the building process.", "imageId": "", "inlineRefs": []},
+      {"order": 2, "type": "paragraph", "text": "Ultimately, a well-defined budget serves as a valuable tool for guiding better decisions throughout your home-building journey.", "imageId": "", "inlineRefs": []}
+     ], "subheadings": []},
+    {"id": "uyfn", "title": "Understand your Family's Requirements", "blocks": [
+      {"order": 0, "type": "paragraph", "text": "Understanding family requirements at the planning stage is one of the most important steps in the home-building journey. Before selecting floor plans, materials, or architectural styles, take the time to understand your family's needs. Identifying these requirements early in the planning process helps create a home that is both functional and comfortable.", "imageId": "", "inlineRefs": []},
+      {"order": 1, "type": "paragraph", "text": "Each family has unique habits, priorities, and future goals. Designing a home without understanding these requirements can lead to spaces that fail to support everyday living. Every family uses space differently: some enjoy spending time together in large communal areas, while others value private spaces for work or relaxation. Understanding these daily activities helps determine how spaces should be organized and connected. Functional spaces often create a greater sense of comfort than simply having larger spaces. Questions such as how family members spend their mornings, where children study, whether work-from-home spaces are needed, and how often guests visit can provide valuable insights that influence the design process.", "imageId": "", "inlineRefs": []},
+      {"order": 2, "type": "paragraph", "text": "A dream home should accommodate not only current requirements but also future changes. Families evolve over time, so a well-planned home should be flexible enough to adapt. Consider factors such as growing children, aging parents, future home offices, and changing lifestyle preferences. Planning ahead can reduce the need for major renovations and guarantee long-term comfort.", "imageId": "", "inlineRefs": []},
+      {"order": 3, "type": "paragraph", "text": "The most successful homes are those that feel personal and authentic. When family requirements become the foundation of the design process, the result is a home that is both aesthetically pleasing and deeply connected to the people who live in it. The true success of a dream home lies not in its appearance alone, but in how well it serves the family it was built for. By identifying your family's needs early, architects can create a design that is both functional and timeless, allowing the home to continue serving its purpose for years to come.", "imageId": "", "inlineRefs": []}
+     ], "subheadings": []}
+   ]
+  },
+  "ml": {
+   "language": "ml",
+   "title": "വീട് നിർമ്മാണത്തിന് മുമ്പ് അറിയേണ്ട ആദ്യ ഘട്ടങ്ങൾ 123",
+   "subtitle": "ശരിയായ പദ്ധതിയോടെ നിങ്ങളുടെ സ്വപ്നവീടിന്റെ യാത്ര ആരംഭിക്കാം.",
+   "excerpt": "വീട് നിർമ്മിക്കാൻ തുടങ്ങുന്നതിനുമുമ്പ് ആവശ്യങ്ങൾ നിശ്ചയിക്കൽ, ബജറ്റ് തയ്യാറാക്കൽ, ശരിയായ ആർക്കിടെക്റ്റിനെ തിരഞ്ഞെടുക്കൽ തുടങ്ങിയ പ്രധാന ഘട്ടങ്ങളെക്കുറിച്ചുള്ള മാർഗ്ഗനിർദേശം.",
+   "sections": [
+    {"id": "understanding-your-needs", "title": "കുടുംബത്തിന്റെ ആവശ്യങ്ങൾ മനസിലാക്കുക", "blocks": [
+      {"order": 0, "type": "paragraph", "text": "വീട് നിർമ്മാണത്തിന്റെ ആദ്യ ഘട്ടം കുടുംബത്തിന് യഥാർത്ഥത്തിൽ എന്താണ് ആവശ്യമായത് എന്ന് വ്യക്തമായി മനസിലാക്കുന്നതാണ്. എത്ര ബെഡ്റൂമുകൾ വേണം, ഭാവിയിൽ വികസിപ്പിക്കാനുള്ള സാധ്യത, പാർക്കിംഗ്, വർക്‌സ്പേസ്, മാറ്റാവശ്യ സൗകര്യങ്ങൾ തുടങ്ങിയ കാര്യങ്ങൾ ആദ്യം ചർച്ച ചെയ്യണം.\r\n\r\nആവശ്യങ്ങളുടെ വ്യക്തമായ പട്ടിക നിർമ്മാണത്തിനിടെ വരുന്ന അനാവശ്യ മാറ്റങ്ങളും അധിക ചെലവും കുറയ്ക്കാൻ സഹായിക്കും.", "imageId": "", "inlineRefs": []}
+     ], "subheadings": []},
+    {"id": "setting-budget", "title": "ബജറ്റ് മുൻകൂട്ടി തയ്യാറാക്കുക", "blocks": [
+      {"order": 0, "type": "paragraph", "text": "നിങ്ങളുടെ ബജറ്റ് ആദ്യം തീരുമാനിക്കുന്ന ഒന്നല്ല; നിങ്ങളുടെ ആവശ്യങ്ങൾ, സ്ഥലാവസ്ഥ, ആവശ്യമായ സ്ഥലങ്ങൾ, ഡിസൈൻ തിരഞ്ഞെടുപ്പുകൾ, ഗുണനിലവാര പ്രതീക്ഷകൾ എന്നിവ ചേർന്നാണ് യാഥാർത്ഥ്യബോധമുള്ള ബജറ്റ് രൂപപ്പെടുന്നത്.\r\nഅതിനാൽ ആദ്യം കുടുംബത്തിന്റെ ആവശ്യങ്ങൾ, മുറികളുടെ എണ്ണം, ഉപയോഗരീതി, ഭാവി ആവശ്യങ്ങൾ എന്നിവ വ്യക്തമായി എഴുതിയ ഒരു Project Brief തയ്യാറാക്കണം.\r\n\r\nമെറ്റീരിയലുകൾ, ഫിനിഷിംഗ് നിലവാരം, ഫിറ്റിംഗുകൾ, സ്പേസ് ആവശ്യങ്ങൾ എന്നിവ ബജറ്റിനെ നേരിട്ട് സ്വാധീനിക്കും.\r\nകെട്ടിട നിർമ്മാണ ചെലവ് മാത്രം നോക്കിയാൽ യഥാർത്ഥ ബജറ്റ് ലഭിക്കില്ല; പ്രൊഫഷണൽ ഫീസ്, അനുമതി ചെലവ്, financing/land costs, contingencies, മറ്റു project costs എന്നിവയും കൂട്ടിച്ചേർക്കണം.", "imageId": "", "inlineRefs": []}
+     ], "subheadings": []}
+   ]
+  }
+ },
+ "sources": [
+  {"label": "Test source", "title": "Test source", "url": "", "publisher": "dsdsdsd", "year": 2025, "order": 0, "source_type": "website", "authors": [], "publication_date": null, "accessed_date": null, "website_name": "", "journal": "", "volume": "", "issue": "", "pages": "", "doi": "", "isbn": "", "isApaCompatible": false, "isMlaCompatible": false, "citationStatus": "basic"}
+ ]
+}

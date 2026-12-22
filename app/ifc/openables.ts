@@ -1,10 +1,13 @@
 // Drawers and cupboard shutters that open in Walk and Fly.
-// Double-tap one, aim at it and press the button, or press E in Walk. The same again closes it.
+// Everything near you that opens has a dot: tap it to open or close. The button (E in Walk) does the
+// same for the one you face, and a double-tap works on the object itself. A shutter's dot stays at the
+// cupboard, not on the open leaf. The panel at the top opens all in view one by one, or closes all.
 //   Drawer:  an assembly (IfcRelAggregates) with "drawer" in its name or type. Slides out with
 //            everything in it: its own parts, and loose objects lying inside the box.
-//   Shutter: a furniture part with "shutter" or "door" in its name. Swings on the side away from its handle.
+//   Shutter: a furniture part with "shutter" or "door" in its name. Swings on the side away from its handle,
+//            or on the side given by a "Hinge" property (Left or Right, seen from the front).
 // Builds its own DOM, like explain.ts. Call update() every frame, before the render.
-import { extractRelationshipsOnDemand } from "@ifc-lite/parser";
+import { extractPropertiesOnDemand, extractRelationshipsOnDemand } from "@ifc-lite/parser";
 import type { IfcDataStore } from "@ifc-lite/parser";
 import type { Renderer } from "@ifc-lite/renderer";
 import { kindOf } from "./labels";
@@ -14,14 +17,22 @@ import { sceneSource } from "./walk";
 import type { SceneLike } from "./walk";
 
 // ---------- Tuning ----------
-const REACH = 2.5; // metres; the button appears this close to a drawer or shutter
-const CARD_REACH = 5; // metres; the contents card goes away when you walk further off
+const NEAR = 3.5; // metres; dots appear this close
+const REACH = 3; // metres; the button and E work this close
+const FACING = 28; // degrees off the middle of the screen that still count as facing it
+const MAX_DOTS = 16;
+const DOT_GAP = 30; // px between dots; closer ones show when you step nearer
+const RAY_MS = 40; // time between checks whether a dot is behind something
+const ONE_BY_ONE_MS = 160; // Open all: time between two
+const CARD_REACH = 5; // metres; the contents list goes away when you walk further off
 const PULL = 0.85; // how far a drawer comes out, as a part of its depth
 const MAX_PULL = 0.6; // metres
 const SWING = (95 * Math.PI) / 180; // how far a shutter opens
 const MOVE_S = 0.45; // seconds to open or close
-const AIM_MS = 140; // time between checks of what you aim at
-const LOOSE = 0.02; // metres a loose object may stick out of the drawer's box
+const LOOSE = 0.003; // metres a loose object may stick out of the drawer's box: more, and a worktop above counts as contents
+const TOUCH = 0.03; // metres; boards this close above or below a shutter belong to its cupboard
+const SETBACK = 0.15; // metres; and this far behind it
+const BEHIND = 0.3; // metres; how much of their depth counts
 
 // ---------- Names ----------
 const DRAWER = /drawer/i;
@@ -30,6 +41,8 @@ const FRONT = /front|\bface\b/i;
 const INNER = /inner|\bback\b/i; // "Drawer Inner Front" is part of the box
 const FITTING = /handle|knob|\bpull\b|runner|channel|hinge|slider/i;
 const HANDLE = /handle|knob|\bpull\b/i;
+// Parts of the building or the cupboard, never things kept in a drawer.
+const FIXED = /COVERING|SLAB|WALL|PLATE|BEAM|COLUMN|SEGMENT|FITTING|OUTLET|SWITCHING|PROTECTIVE/i;
 const BOARD = /SYSTEMFURNITUREELEMENT|PLATE|MEMBER|FASTENER/i; // classes the box itself is made of
 
 type Move = { kind: "slide"; by: V3 } | { kind: "swing"; pivot: V3; angle: number };
@@ -38,6 +51,8 @@ type Item = {
   name: string; // "Drawer", "Cupboard"
   ids: number[]; // everything that moves
   inside: { label: string; ids: number[] }[];
+  hold: number[]; // the drawer's own box: loose objects inside it come along
+  mark: V3; // where its dot goes, just in front of the closed front
   move: Move;
   t: number; // 0 closed, 1 open (before easing)
   goal: 0 | 1;
@@ -192,6 +207,8 @@ export function createOpenables(
       name: labelOf(id),
       ids: parts,
       inside: [{ label: "", ids: contents }], // grouped below, once loose objects are added
+      hold: body,
+      mark: add(centerOf(union(fronts)!), mul(n, out * ((fhi - flo) / 2 + 0.02))),
       move: { kind: "slide", by: mul(n, out * Math.min(MAX_PULL, (hi - lo) * PULL)) },
       t: 0,
       goal: 0,
@@ -199,7 +216,36 @@ export function createOpenables(
     };
   }
 
-  function readShutter(id: number, handles: number[]): Item | null {
+  // Left or Right, seen from the front, from any property set.
+  const hingeOf = (id: number) => {
+    for (const set of extractPropertiesOnDemand(store, id))
+      for (const p of set.properties)
+        if (/^hinge$/i.test(p.name)) return /left/i.test(String(p.value)) ? "left" : /right/i.test(String(p.value)) ? "right" : null;
+    return null;
+  };
+  // Which side of a leaf its cupboard is on: more than 0 along n, less than 0 against it. Only boards that
+  // meet this leaf count, by how far they reach to each side. Others belong to the next cupboard.
+  function cupboardSide(id: number, own: Box, n: V3, boards: number[]): number {
+    const side = { x: n.z, y: 0, z: -n.x };
+    const along = (b: Box, d: V3) =>
+      span([b.min, b.max, { ...b.min, x: b.max.x }, { ...b.min, z: b.max.z }], d);
+    const [slo, shi] = along(own, side);
+    const [nlo, nhi] = along(own, n);
+    const mid = (nlo + nhi) / 2;
+    let sum = 0;
+    for (const id2 of boards) {
+      const b = id2 === id ? null : boxOf(id2);
+      if (!b || b.min.y > own.max.y + TOUCH || b.max.y < own.min.y - TOUCH) continue;
+      const [blo, bhi] = along(b, side);
+      const [dlo, dhi] = along(b, n);
+      const shared = Math.min(shi, bhi) - Math.max(slo, blo) + TOUCH; // a side panel may stand just beside the leaf
+      if (shared <= 0 || dlo > nhi + SETBACK || dhi < nlo - SETBACK) continue;
+      sum += shared * (clamp(dhi - mid, 0, BEHIND) - clamp(mid - dlo, 0, BEHIND));
+    }
+    return sum;
+  }
+
+  function readShutter(id: number, handles: number[], boards: number[]): Item | null {
     const n = facing([id]);
     const own = boxOf(id);
     if (!n || !own) return null;
@@ -222,11 +268,25 @@ export function createOpenables(
     const parent = parentOf(id);
     const whole = parent === undefined ? null : union(partsOf(parent));
     const grip = grips.length ? centerOf(union(grips)!) : null;
-    if (!grip && !whole) return null; // no way to tell which side is the front
-    // Outwards is where the handle is, else away from the middle of the cupboard.
-    const out = (grip ? dot(grip, n) - mid.n : mid.n - dot(centerOf(whole!), n)) >= 0 ? 1 : -1;
-    // Hinged away from the handle, else on the side nearest the end of the cupboard.
-    const hinge = (grip ? dot(grip, side) < mid.s : mid.s > dot(centerOf(whole!), side)) ? shi : slo;
+    // Outwards is where the handle is, else away from the cupboard behind it.
+    const away = grip
+      ? dot(grip, n) - mid.n
+      : whole
+        ? mid.n - dot(centerOf(whole), n)
+        : -cupboardSide(id, own, n, boards);
+    if (Math.abs(away) < 1e-6) return null; // no way to tell which side is the front
+    const out = away > 0 ? 1 : -1;
+    // Hinged as its property says, else away from the handle, else near the end of the cupboard.
+    const said = hingeOf(id);
+    const rightIsHigh = out > 0; // seen from the front, `side` runs to the right when the panel faces along n
+    const hinge =
+      said !== null
+        ? (said === "right") === rightIsHigh
+          ? shi
+          : slo
+        : (grip ? dot(grip, side) < mid.s : whole ? mid.s > dot(centerOf(whole), side) : !rightIsHigh)
+          ? shi
+          : slo;
     const face = out > 0 ? nhi : nlo;
     const pivot = add(add(mul(side, hinge), mul(n, face)), { x: 0, y: own.min.y, z: 0 });
     const leaf = mul(side, hinge === shi ? -1 : 1); // from the hinge to the free edge
@@ -236,6 +296,8 @@ export function createOpenables(
       name: "Shutter",
       ids: [id, ...grips],
       inside: [],
+      hold: [],
+      mark: add(centerOf(own), mul(front, (nhi - nlo) / 2 + 0.02)),
       move: { kind: "swing", pivot, angle: leaf.z * front.x - leaf.x * front.z > 0 ? SWING : -SWING },
       t: 0,
       goal: 0,
@@ -260,13 +322,13 @@ export function createOpenables(
     const handles = furniture.filter((id) => !taken.has(id) && HANDLE.test(labelOf(id)));
     for (const id of furniture) {
       if (taken.has(id) || !SHUTTER.test(labelOf(id)) || HANDLE.test(labelOf(id))) continue;
-      const s = readShutter(id, handles);
+      const s = readShutter(id, handles, furniture);
       if (s) found.push(s);
     }
     for (const s of found) s.ids.forEach((id) => taken.add(id));
 
     // Things placed in a drawer without being made part of it.
-    const drawers = found.filter((d) => d.move.kind === "slide").map((d) => ({ d, box: union(d.ids) }));
+    const drawers = found.filter((d) => d.move.kind === "slide").map((d) => ({ d, box: union(d.hold) }));
     if (drawers.length) {
       const skip = new Set(deps.skip());
       for (const id of source.entityIds()) {
@@ -280,7 +342,7 @@ export function createOpenables(
             b.min.y > box.min.y - LOOSE && b.max.y < box.max.y + LOOSE &&
             b.min.z > box.min.z - LOOSE && b.max.z < box.max.z + LOOSE,
         );
-        if (!home || BOARD.test(typeNameOf(store, id)) || isFitting(id)) continue;
+        if (!home || BOARD.test(typeNameOf(store, id)) || FIXED.test(typeNameOf(store, id)) || isFitting(id)) continue;
         taken.add(id);
         home.d.ids.push(id);
         home.d.inside[0].ids.push(id);
@@ -338,20 +400,37 @@ export function createOpenables(
     deps.onMoved();
   }
 
-  let last: Item | null = null; // the one on the contents card
-  function toggle(it: Item) {
-    it.goal = it.goal ? 0 : 1;
-    if (it.goal) {
+  let last: Item | null = null; // the drawer whose contents are listed
+  let queue: Item[] = []; // Open all: still to open
+  let queueAt = 0;
+  function set(it: Item, goal: 0 | 1) {
+    if (it.goal === goal) return;
+    it.goal = goal;
+    if (goal) {
       it.ids.forEach((id) => loose.add(id));
       deps.onMoved();
       last = it;
     } else if (last === it) last = null;
     deps.highlight(null);
-    drawCard();
+    drawPanel();
+  }
+  function toggle(it: Item) {
+    queue = [];
+    set(it, it.goal ? 0 : 1);
+  }
+  const openOnes = () => items?.filter((it) => it.goal) ?? [];
+  function openAll() {
+    queue = near.filter((n) => n.seen && n.on && !n.it.goal).map((n) => n.it);
+    queueAt = 0;
+  }
+  function shutAll() {
+    queue = [];
+    openOnes().forEach((it) => set(it, 0));
   }
 
   // Everything shut at once, without the movement: for a change of mode, drawings and PDFs.
   function closeAll() {
+    queue = [];
     const open = items?.filter((it) => it.at !== 0 || it.goal) ?? [];
     if (!open.length) return;
     for (const it of open) {
@@ -363,103 +442,207 @@ export function createOpenables(
     open.forEach(settled);
     last = null;
     deps.highlight(null);
-    drawCard();
+    drawPanel();
   }
 
-  // ---------- Aim ----------
-  let aimed: Item | null = null;
-  let aimAt = 0;
-  function rayBox(o: V3, d: V3, b: Box): number {
-    let near = 0;
-    let far = Infinity;
-    for (const k of ["x", "y", "z"] as const) {
-      const a = (b.min[k] - o[k]) / (d[k] || 1e-9);
-      const c = (b.max[k] - o[k]) / (d[k] || 1e-9);
-      near = Math.max(near, Math.min(a, c));
-      far = Math.min(far, Math.max(a, c));
-    }
-    return near <= far ? near : Infinity;
-  }
-  function aim(now: number) {
-    if (now < aimAt) return;
-    aimAt = now + AIM_MS;
+  // ---------- What is near ----------
+  type Near = {
+    it: Item;
+    d: number; // metres
+    x: number; // px on screen
+    y: number;
+    on: boolean; // on the screen
+    off: number; // degrees off the middle of the view
+    seen: boolean; // nothing in front of it
+    from: V3 | null; // where it was last checked from
+  };
+  let near: Near[] = [];
+  const known = new Map<Item, Near>();
+  let rayAt = 0;
+  // A drawer's dot goes out with its front; a shutter's stays at the cupboard, where you can reach it.
+  const markOf = (it: Item) => (it.move.kind === "slide" ? add(it.mark, mul(it.move.by, it.at)) : it.mark);
+
+  function look() {
     const eye = toV3(camera.getPosition());
     const to = toV3(camera.getTarget());
     if (!eye || !to) return;
     const dir = norm(sub(to, eye));
-    // Cheap test first: most of the time nothing that opens is near.
-    const near = ensure().some((it) => {
-      const b = union(it.ids);
-      return !!b && rayBox(eye, dir, b) <= REACH;
-    });
-    if (!near) return setAimed(null);
-    // Something may stand in front of it, so ask what is really at the crosshair. Not renderer.pick():
-    // called this often, it clashes with the selection highlight ("buffer used while destroyed").
-    const hit = renderer.raycastScene(canvas.clientWidth / 2, canvas.clientHeight / 2, deps.view())?.intersection;
-    const it = hit ? owner.get(hit.expressId) : undefined;
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    const { hiddenIds, isolatedIds } = deps.view();
+    const shown = (it: Item) => !hiddenIds.has(it.ids[0]) && (!isolatedIds || isolatedIds.has(it.ids[0]));
+    near = [];
+    for (const it of ensure()) {
+      const m = markOf(it);
+      const v = sub(m, eye);
+      const d = Math.hypot(v.x, v.y, v.z);
+      if (d > NEAR || !shown(it)) {
+        known.delete(it);
+        continue;
+      }
+      let n = known.get(it);
+      if (!n) known.set(it, (n = { it, d, x: 0, y: 0, on: false, off: 180, seen: false, from: null }));
+      const s = camera.projectToScreen(m, w, h);
+      n.d = d;
+      n.off = (Math.acos(clamp(dot(v, dir) / Math.max(d, 1e-6), -1, 1)) * 180) / Math.PI;
+      n.on = !!s && n.off < 90 && s.x > 0 && s.y > 0 && s.x < w && s.y < h;
+      if (s) {
+        n.x = s.x;
+        n.y = s.y;
+      }
+      near.push(n);
+    }
+    near.sort((a, b) => a.d - b.d);
+  }
+  // One ray at a time: is the dot in the open, or behind a wall or another cupboard?
+  // Not renderer.pick(): called this often, it clashes with the selection highlight.
+  function check(now: number) {
+    if (now < rayAt) return;
+    const eye = toV3(camera.getPosition());
+    if (!eye) return;
+    const moved = (n: Near) => !n.from || Math.hypot(n.from.x - eye.x, n.from.y - eye.y, n.from.z - eye.z) > 0.25;
+    const n = near.find((q) => q.on && moved(q));
+    if (!n) return;
+    rayAt = now + RAY_MS;
+    const hit = renderer.raycastScene(n.x, n.y, deps.view())?.intersection;
     const p = hit && toV3(hit.point);
-    setAimed(it && p && Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z) <= REACH ? it : null);
+    n.seen =
+      !hit || !p || owner.get(hit.expressId) === n.it || Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z) > n.d - 0.08;
+    n.from = eye;
+  }
+  const recheck = () => known.forEach((n) => (n.from = null));
+
+  // The one you face. Stays with it until another is clearly better, so the button doesn't flicker.
+  let aimed: Item | null = null;
+  function face() {
+    const score = (n: Near) => n.off + n.d * 3 - (n.it === aimed ? 5 : 0);
+    let best: Near | null = null;
+    for (const n of near)
+      if (n.seen && n.on && n.d <= REACH && n.off <= FACING && (!best || score(n) < score(best))) best = n;
+    aimed = best?.it ?? null;
   }
 
   // ---------- DOM ----------
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "ifc-openbtn ifc-glass";
+  const make = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text: string, to?: HTMLElement) => {
+    const el = document.createElement(tag);
+    el.className = cls;
+    el.textContent = text; // never innerHTML: names come from the IFC file
+    if (el instanceof HTMLButtonElement) el.type = "button";
+    to?.appendChild(el);
+    return el;
+  };
+  const layer = make("div", "ifc-dots", "");
+  const button = make("button", "ifc-openbtn ifc-glass", "");
   button.style.display = "none";
   button.onclick = () => aimed && toggle(aimed);
-  const cross = document.createElement("div");
-  cross.className = "ifc-cross ifc-opencross";
-  cross.style.display = "none";
-  const card = document.createElement("div");
-  card.className = "ifc-inside ifc-glass";
-  card.style.display = "none";
-  host.append(cross, button, card);
-  signal.addEventListener("abort", () => {
-    button.remove();
-    cross.remove();
-    card.remove();
-  });
+  const panel = make("div", "ifc-inside ifc-glass", "");
+  panel.style.display = "none";
+  const bar = make("div", "ifc-inside-bar", "", panel);
+  const openBtn = make("button", "ifc-act", "", bar);
+  const shutBtn = make("button", "ifc-act", "", bar);
+  const dotsBtn = make("button", "ifc-act ifc-dotsbtn", "◉", bar);
+  const list = make("div", "", "", panel);
+  openBtn.onclick = openAll;
+  openBtn.title = "Open everything in view, one by one";
+  shutBtn.onclick = shutAll;
+  shutBtn.title = "Close all (Shift+E)";
+  host.append(layer, button, panel);
+  signal.addEventListener("abort", () => [layer, button, panel].forEach((el) => el.remove()));
   const keyboard = window.matchMedia("(pointer: fine)").matches;
 
-  function setAimed(it: Item | null) {
-    aimed = it;
-    drawButton();
-  }
-  let buttonText = "";
-  function drawButton() {
-    const text = aimed && on ? `${aimed.goal ? "Close" : "Open"} ${aimed.move.kind === "slide" ? "drawer" : "shutter"}` : "";
-    if (text === buttonText) return;
-    buttonText = text;
-    button.textContent = text && keyboard && walking ? `${text}  ·  E` : text;
-    button.style.display = cross.style.display = text ? "" : "none";
-  }
-  // Text nodes only, never innerHTML: the names come from the IFC file.
-  function drawCard() {
-    card.replaceChildren();
-    const it = last;
-    if (!it || it.move.kind !== "slide") {
-      card.style.display = "none";
-      return;
+  // Dots on or off, remembered in this browser.
+  let dots = true;
+  try {
+    dots = localStorage.getItem("ifc-open-dots") !== "off";
+  } catch {}
+  dotsBtn.title = "Dots on drawers and shutters";
+  dotsBtn.setAttribute("aria-label", dotsBtn.title);
+  const drawDotsBtn = () => {
+    dotsBtn.classList.toggle("on", dots);
+    dotsBtn.setAttribute("aria-pressed", String(dots));
+  };
+  dotsBtn.onclick = () => {
+    dots = !dots;
+    drawDotsBtn();
+    try {
+      localStorage.setItem("ifc-open-dots", dots ? "on" : "off");
+    } catch {}
+  };
+  drawDotsBtn();
+
+  const what = (it: Item) => `${it.goal ? "Close" : "Open"} ${it.move.kind === "slide" ? "drawer" : "shutter"}`;
+  const show = (el: HTMLElement, yes: boolean) => {
+    const v = yes ? "" : "none";
+    if (el.style.display !== v) el.style.display = v;
+  };
+  const write = (el: HTMLElement, text: string) => {
+    if (el.textContent !== text) el.textContent = text;
+  };
+
+  const pool: HTMLButtonElement[] = [];
+  const dotOf = new Map<HTMLButtonElement, Item>();
+  function drawDots() {
+    const placed: Near[] = [];
+    if (dots && on)
+      // The faced one first, then the nearest.
+      for (const n of [...near].sort((a, b) => Number(b.it === aimed) - Number(a.it === aimed))) {
+        if (placed.length >= MAX_DOTS) break;
+        if (!n.on || !n.seen) continue;
+        if (placed.some((q) => Math.hypot(q.x - n.x, q.y - n.y) < DOT_GAP)) continue;
+        placed.push(n);
+      }
+    // A dot keeps its button while it is shown, so a tap can't land on another one.
+    const left = new Set(placed.map((n) => n.it));
+    for (const b of pool) {
+      const it = dotOf.get(b);
+      if (it && !left.delete(it)) dotOf.delete(b);
     }
-    const make = (tag: string, cls: string, text: string, to: HTMLElement) => {
-      const el = document.createElement(tag);
-      el.className = cls;
-      el.textContent = text;
-      to.appendChild(el);
-      return el;
-    };
-    const head = document.createElement("div");
-    head.className = "ifc-inside-head";
+    for (const n of placed) {
+      let b = pool.find((q) => dotOf.get(q) === n.it) ?? pool.find((q) => !dotOf.has(q));
+      if (!b) {
+        const fresh = make("button", "ifc-dot", "", layer);
+        fresh.onclick = () => {
+          const it = dotOf.get(fresh);
+          if (it) toggle(it);
+        };
+        pool.push((b = fresh));
+      }
+      dotOf.set(b, n.it);
+      b.style.transform = `translate(${Math.round(n.x)}px,${Math.round(n.y)}px) translate(-50%,-50%)`;
+      const cls = `ifc-dot${n.it.goal ? " open" : ""}${n.it === aimed ? " aimed" : ""}`;
+      if (b.className !== cls) b.className = cls;
+      if (b.title !== what(n.it)) {
+        b.title = what(n.it);
+        b.setAttribute("aria-label", b.title);
+      }
+    }
+    for (const b of pool) show(b, dotOf.has(b));
+  }
+  function drawButton() {
+    const text = on && aimed ? what(aimed) : "";
+    show(button, !!text);
+    if (text) write(button, keyboard && walking ? `${text}  ·  E` : text);
+  }
+  function drawBar() {
+    const can = queue.length || near.filter((n) => n.seen && n.on && !n.it.goal).length;
+    const open = openOnes().length;
+    write(openBtn, `Open all ${can}`);
+    write(shutBtn, `Close all ${open}`);
+    show(openBtn, can > 1);
+    show(shutBtn, open > 0);
+    show(panel, on && (open > 0 || near.some((n) => n.seen)));
+  }
+  // What is in the drawer opened last.
+  function drawPanel() {
+    list.replaceChildren();
+    const it = last;
+    if (!it || it.move.kind !== "slide") return;
+    const head = make("div", "ifc-inside-head", "", list);
     make("span", "", it.name, head);
-    const shut = make("button", "ifc-act", "Close", head) as HTMLButtonElement;
-    shut.type = "button";
-    shut.onclick = () => toggle(it);
-    card.append(head);
-    if (!it.inside.length) make("div", "ifc-inside-none", "Nothing modelled inside", card);
+    if (!it.inside.length) make("small", "ifc-inside-none", "Empty", head);
     let lit: HTMLElement | null = null;
     for (const g of it.inside) {
-      const row = make("button", "ifc-inside-row", "", card) as HTMLButtonElement;
-      row.type = "button";
+      const row = make("button", "ifc-inside-row", "", list);
       row.title = "Highlight";
       make("span", "", g.label, row);
       if (g.ids.length > 1) make("small", "", `× ${g.ids.length}`, row);
@@ -471,18 +654,17 @@ export function createOpenables(
         deps.highlight(off ? null : new Set(g.ids));
       };
     }
-    card.style.display = "";
   }
 
   window.addEventListener(
     "keydown",
     (e) => {
-      if (e.code !== "KeyE" || !walking || !on || !aimed || e.repeat) return;
+      if (e.code !== "KeyE" || !walking || e.repeat) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const el = e.target as HTMLElement | null;
       if (el && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return;
-      toggle(aimed);
-      drawButton();
+      if (e.shiftKey) shutAll();
+      else if (aimed) toggle(aimed);
     },
     { signal },
   );
@@ -511,6 +693,10 @@ export function createOpenables(
       on = enabled;
       walking = enabled && walk;
 
+      if (queue.length && now >= queueAt) {
+        set(queue.shift()!, 1);
+        queueAt = now + ONE_BY_ONE_MS;
+      }
       const moving = items?.filter((it) => it.t !== it.goal) ?? [];
       if (moving.length) {
         for (const it of moving) {
@@ -521,25 +707,31 @@ export function createOpenables(
           }
         }
         upload();
-        for (const it of moving) if (it.t === it.goal) settled(it);
+        const done = moving.filter((it) => it.t === it.goal);
+        done.forEach(settled);
+        if (done.length) recheck(); // an open leaf may hide others, or uncover them
       }
 
-      if (!enabled) {
-        if (aimed) setAimed(null);
-        return;
-      }
-      if (!moving.length) aim(now); // the ray index is refreshed when the movement ends
-      drawButton();
-      if (last) {
-        const eye = toV3(camera.getPosition());
-        const b = union(last.ids);
-        const far = !eye || !b || Math.hypot(...(["x", "y", "z"] as const).map((k) => eye[k] - centerOf(b)[k])) > CARD_REACH;
-        if (far) {
-          last = null; // it stays open; only the card goes
-          deps.highlight(null);
-          drawCard();
+      if (enabled) {
+        look();
+        if (!moving.length && !queue.length) check(now); // the ray index is refreshed when the movement ends
+        face();
+        if (last) {
+          const eye = toV3(camera.getPosition());
+          const m = markOf(last);
+          if (!eye || Math.hypot(eye.x - m.x, eye.y - m.y, eye.z - m.z) > CARD_REACH) {
+            last = null; // it stays open; only its list goes
+            deps.highlight(null);
+            drawPanel();
+          }
         }
+      } else {
+        near = [];
+        aimed = null;
       }
+      drawDots();
+      drawButton();
+      drawBar();
     },
   };
 }

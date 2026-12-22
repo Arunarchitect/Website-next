@@ -114,7 +114,7 @@ export const VIEW_DIR: Record<ViewId, V3> = {
 export const MODE_HELP: Record<Mode, string> = {
   orbit: "Drag to rotate · Pinch to zoom · Two fingers to move",
   pan: "Drag to move the view · Pinch to zoom",
-  walk: "Stick to walk · Drag to look around · Double-tap a drawer to open it",
+  walk: "Stick to walk · Drag to look around · Tap a dot to open a drawer",
   fly: "Stick to fly · Drag to look · ▲▼ up and down",
 };
 

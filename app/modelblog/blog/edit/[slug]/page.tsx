@@ -4,6 +4,7 @@
 
 import { use, useEffect, useRef, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   apiFetchPostDetail,
   apiFetchLanguages,
@@ -16,28 +17,7 @@ import {
   type LanguageOption,
   type Source,
 } from "@/app/modelblog/blogapi";
-
-type Theme = "dark" | "light";
-
-const MALAYALAM_FONT = "'Noto Sans Malayalam', 'Manjari', 'AnjaliOldLipi', system-ui, sans-serif";
-const BODY_FONT = "'DM Sans', system-ui, sans-serif";
-const DISPLAY_FONT = "'Playfair Display', Georgia, serif";
-
-function containsMalayalamText(value: string): boolean {
-  return /[\u0D00-\u0D7F]/.test(value);
-}
-
-function fontForLanguage(language: LanguageCode): string {
-  return language === "ml" ? MALAYALAM_FONT : BODY_FONT;
-}
-
-function fontForText(value: string): string | undefined {
-  return containsMalayalamText(value) ? MALAYALAM_FONT : undefined;
-}
-
-function headingFontForText(value: string): string {
-  return containsMalayalamText(value) ? MALAYALAM_FONT : DISPLAY_FONT;
-}
+import { ThemeToggle, useBlogTheme } from "@/app/modelblog/ui";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -333,37 +313,12 @@ function usedMarkersInText(text: string): number[] {
 }
 
 // ---------------------------------------------------------------------------
-// Theme toggle
-// ---------------------------------------------------------------------------
-
-function ThemeToggle({ theme, onToggle }: { theme: Theme; onToggle: () => void }) {
-  const isDark = theme === "dark";
-  return (
-    <button
-      onClick={onToggle}
-      aria-label="Toggle theme"
-      className={`relative h-7 w-14 rounded-full border transition-colors duration-500 ${
-        isDark ? "border-stone-700 bg-stone-900" : "border-sky-300 bg-sky-100"
-      }`}
-    >
-      <span
-        className={`absolute top-0.5 flex h-6 w-6 items-center justify-center rounded-full border text-sm shadow-md transition-all duration-500 ${
-          isDark ? "translate-x-7 border-stone-600 bg-stone-800" : "translate-x-0.5 border-amber-300 bg-amber-400"
-        }`}
-      >
-        {isDark ? "🌙" : "☀️"}
-      </span>
-    </button>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Primitive inputs
 // ---------------------------------------------------------------------------
 
 function Label({ children, isDark }: { children: React.ReactNode; isDark: boolean }) {
   return (
-    <label className={`mb-1 block text-[11px] font-semibold uppercase tracking-widest ${isDark ? "text-stone-500" : "text-stone-400"}`}>
+    <label className={`mb-1 block text-sm font-medium ${isDark ? "text-stone-500" : "text-stone-400"}`}>
       {children}
     </label>
   );
@@ -384,7 +339,6 @@ function Input({
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
       className={`w-full rounded-lg border px-3 py-2 text-sm outline-none transition ${inputClass} ${className}`}
-      style={{ fontFamily: fontForText(value) }}
     />
   );
 }
@@ -412,9 +366,9 @@ function Select({
 function Card({ children, isDark, className = "" }: {
   children: React.ReactNode; isDark: boolean; className?: string;
 }) {
-  const cardClass = isDark ? "border-stone-800 bg-stone-950" : "border-stone-200 bg-white shadow-sm";
+  const cardClass = isDark ? "border-stone-800 bg-stone-950" : "border-stone-200 bg-white";
   return (
-    <div className={`rounded-xl border p-5 ${cardClass} ${className}`}>{children}</div>
+    <div className={`rounded-lg border p-5 ${cardClass} ${className}`}>{children}</div>
   );
 }
 
@@ -425,7 +379,7 @@ function Btn({
   variant?: "primary" | "danger" | "ghost" | "outline" | "amber";
   isDark: boolean; className?: string; disabled?: boolean;
 }) {
-  const base = "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40";
+  const base = "rounded-md px-3 py-1.5 text-sm font-semibold transition-colors disabled:opacity-40";
   const styles: Record<string, string> = {
     primary: "bg-amber-600 text-amber-50 hover:bg-amber-500",
     danger:  "bg-red-800/80 text-red-200 hover:bg-red-700",
@@ -482,7 +436,7 @@ function RefAwareField({
   return (
     <div className="space-y-1.5">
       <div className="flex items-center gap-1.5 flex-wrap">
-        <span className={`text-[10px] font-semibold uppercase tracking-widest ${isDark ? "text-stone-600" : "text-stone-400"}`}>
+        <span className={`text-sm font-medium ${isDark ? "text-stone-600" : "text-stone-400"}`}>
           Ref:
         </span>
         <select
@@ -510,7 +464,7 @@ function RefAwareField({
           Wrap [{selectedMarker}]
         </button>
         {hasRefs && (
-          <span className={`text-[10px] ${isDark ? "text-amber-600" : "text-amber-700"}`}>
+          <span className={`text-xs ${isDark ? "text-amber-400" : "text-amber-700"}`}>
             {parseRefSpans(value).length} ref{parseRefSpans(value).length !== 1 ? "s" : ""}
           </span>
         )}
@@ -522,7 +476,6 @@ function RefAwareField({
         placeholder={placeholder}
         rows={rows}
         className={`w-full rounded-lg border px-3 py-2 text-sm leading-relaxed outline-none transition resize-y ${textareaClass} ${className}`}
-        style={{ fontFamily: fontForText(value) ?? "monospace" }}
       />
       {hasRefs && (
         <p className={`text-xs italic ${isDark ? "text-stone-600" : "text-stone-400"}`}>
@@ -601,10 +554,10 @@ function RefChip({ marker, text, isDark, onRemove }: {
 }) {
   return (
     <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-semibold ${isDark ? "bg-amber-500/15 text-amber-300" : "bg-amber-100 text-amber-800"}`}>
-      <span className={`font-mono text-[10px] font-bold ${isDark ? "text-amber-400" : "text-amber-600"}`}>[{marker}]</span>
+      <span className={`font-mono text-xs font-bold ${isDark ? "text-amber-400" : "text-amber-600"}`}>[{marker}]</span>
       {text}
       <button onClick={onRemove}
-        className={`ml-0.5 rounded p-0.5 ${isDark ? "hover:text-red-400 text-amber-600" : "hover:text-red-500 text-amber-500"}`}
+        className={`ml-0.5 rounded p-0.5 ${isDark ? "hover:text-red-400 text-amber-400" : "hover:text-red-500 text-amber-500"}`}
       >
         <svg className="h-2.5 w-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -682,7 +635,7 @@ function RefAwareParagraphEditor({
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2 flex-wrap">
-        <span className={`text-[10px] font-semibold uppercase tracking-widest ${isDark ? "text-stone-600" : "text-stone-400"}`}>Ref:</span>
+        <span className={`text-sm font-medium ${isDark ? "text-stone-600" : "text-stone-400"}`}>Ref:</span>
         <select
           value={selectedMarker}
           onChange={(e) => setSelectedMarker(parseInt(e.target.value, 10))}
@@ -703,7 +656,7 @@ function RefAwareParagraphEditor({
         {spans.length > 0 && (
           <button
             onClick={() => setShowRefPanel((v) => !v)}
-            className={`text-[10px] font-medium underline decoration-dashed ${isDark ? "text-stone-500 hover:text-stone-300" : "text-stone-400 hover:text-stone-600"}`}
+            className={`text-xs font-medium underline decoration-dashed ${isDark ? "text-stone-500 hover:text-stone-300" : "text-stone-400 hover:text-stone-600"}`}
           >
             {showRefPanel ? "hide" : "show"} {spans.length} ref{spans.length !== 1 ? "s" : ""}
           </button>
@@ -717,12 +670,11 @@ function RefAwareParagraphEditor({
         placeholder="Paragraph text… select a phrase then click Wrap selection to add a reference"
         rows={para.type === "text" ? 4 : 2}
         className={`w-full rounded-lg border px-3 py-2 text-sm leading-relaxed outline-none transition resize-y ${textareaClass}`}
-        style={{ fontFamily: fontForText(para.text) ?? "monospace" }}
       />
 
       {showRefPanel && spans.length > 0 && (
         <div className={`rounded-lg border p-3 space-y-3 ${panelBg}`}>
-          <p className={`text-[10px] font-semibold uppercase tracking-widest ${isDark ? "text-amber-600" : "text-amber-700"}`}>
+          <p className={`text-sm font-medium ${isDark ? "text-amber-400" : "text-amber-700"}`}>
             Referenced spans
           </p>
           <div className="flex flex-wrap gap-2">
@@ -732,7 +684,7 @@ function RefAwareParagraphEditor({
           </div>
           {para.inlineRefs.length > 0 && (
             <div className="space-y-2 border-t pt-2" style={{ borderColor: isDark ? "#451a03" : "#fde68a" }}>
-              <p className={`text-[10px] font-semibold uppercase tracking-widest ${isDark ? "text-amber-700" : "text-amber-600"}`}>
+              <p className={`text-sm font-medium ${isDark ? "text-amber-400" : "text-amber-600"}`}>
                 Reference metadata
               </p>
               {para.inlineRefs.map((ref) => (
@@ -792,7 +744,7 @@ function ImageBlockPicker({
             <p className={`text-xs font-mono font-semibold truncate ${isDark ? "text-stone-300" : "text-stone-700"}`}>
               {selected.id}
             </p>
-            <p className={`text-[10px] ${isDark ? "text-stone-600" : "text-stone-400"}`}>
+            <p className={`text-xs ${isDark ? "text-stone-600" : "text-stone-400"}`}>
               {selected.orientation}
             </p>
           </div>
@@ -1016,7 +968,7 @@ function SubheadingEditor({
           </div>
           <div>
             <Label isDark={isDark}>Content Blocks</Label>
-            <p className={`mb-2 text-[10px] ${isDark ? "text-stone-600" : "text-stone-400"}`}>
+            <p className={`mb-2 text-xs ${isDark ? "text-stone-600" : "text-stone-400"}`}>
               Add paragraphs and images in any order.
             </p>
             <BlockListEditor
@@ -1052,8 +1004,8 @@ function SectionEditor({
     <div className={`rounded-2xl border ${wrapClass}`}>
       <div className="flex cursor-pointer items-center justify-between px-5 py-4" onClick={() => setOpen((v) => !v)}>
         <div className="flex items-center gap-3">
-          <span className={`text-[10px] font-bold uppercase tracking-widest ${isDark ? "text-stone-600" : "text-stone-400"}`}>Section</span>
-          <span className={`text-base font-semibold ${isDark ? "text-stone-200" : "text-stone-800"}`} style={{ fontFamily: headingFontForText(section.title) }}>
+          <span className={`text-sm font-medium ${isDark ? "text-stone-600" : "text-stone-400"}`}>Section</span>
+          <span className={`text-base font-semibold ${isDark ? "text-stone-200" : "text-stone-800"}`}>
             {section.title
               ? stripRefSyntax(section.title)
               : <span className={isDark ? "text-stone-600" : "text-stone-400"}>Untitled section</span>}
@@ -1087,7 +1039,7 @@ function SectionEditor({
           </div>
           <div>
             <Label isDark={isDark}>Content Blocks</Label>
-            <p className={`mb-2 text-[10px] ${isDark ? "text-stone-600" : "text-stone-400"}`}>
+            <p className={`mb-2 text-xs ${isDark ? "text-stone-600" : "text-stone-400"}`}>
               Add paragraphs and images in any order. Use &ldquo;Insert Image&rdquo; to place an image exactly where you want it.
             </p>
             <BlockListEditor
@@ -1161,7 +1113,6 @@ function TranslationEditor({
     <div
       className="space-y-6"
       lang={translation.language}
-      style={{ fontFamily: fontForLanguage(translation.language) }}
     >
       <div className="grid gap-4">
         <div>
@@ -1284,7 +1235,7 @@ function SourcesEditor({
   return (
     <div className="space-y-3">
       {sources.length > 0 && (
-        <div className={`rounded-lg border px-4 py-3 text-xs ${isDark ? "border-amber-900/40 bg-amber-950/10 text-amber-600" : "border-amber-200 bg-amber-50 text-amber-700"}`}>
+        <div className={`rounded-lg border px-4 py-3 text-xs ${isDark ? "border-amber-900/40 bg-amber-950/10 text-amber-400" : "border-amber-200 bg-amber-50 text-amber-700"}`}>
           <span className="font-semibold">Tip:</span> Source [1] = first entry below, [2] = second, etc.
           The backend will mark each source as APA, MLA, APA + MLA, or Basic based on available fields.
         </div>
@@ -1295,7 +1246,7 @@ function SourcesEditor({
           <div className="mb-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className={`font-mono text-xs font-bold ${isDark ? "text-amber-500" : "text-amber-600"}`}>[{i + 1}]</span>
-              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-widest ${
+              <span className={`rounded-full border px-2 py-0.5 text-sm font-medium ${
                 (s.citationStatus ?? "basic") === "basic"
                   ? isDark ? "border-stone-700 text-stone-500" : "border-stone-300 text-stone-500"
                   : isDark ? "border-emerald-700/60 text-emerald-300" : "border-emerald-300 text-emerald-700"
@@ -1479,7 +1430,7 @@ function ImageEditDrawer({
   return (
     <div className={`rounded-xl border p-4 space-y-3 ${drawerClass}`}>
       <div className="flex items-center justify-between">
-        <p className={`text-xs font-semibold uppercase tracking-widest ${isDark ? "text-amber-400" : "text-amber-700"}`}>Edit: {img.id}</p>
+        <p className={`text-sm font-semibold ${isDark ? "text-amber-400" : "text-amber-700"}`}>Edit: {img.id}</p>
         <button onClick={onClose} className={`text-xs ${isDark ? "text-stone-500 hover:text-stone-200" : "text-stone-400 hover:text-stone-700"}`}>✕ Close</button>
       </div>
       <div className="grid gap-3">
@@ -1624,8 +1575,8 @@ function ImageManager({
           onChange={(e) => { const f = e.target.files?.[0]; if (f) handleUpload(f); e.target.value = ""; }}
         />
         {!postId && (
-          <p className={`text-xs ${isDark ? "text-amber-600" : "text-amber-700"}`}>
-            ⚠ Save the post once before uploading images.
+          <p className={`text-xs ${isDark ? "text-amber-400" : "text-amber-700"}`}>
+            Save the post once before uploading images.
           </p>
         )}
         {uploadErr && <p className="text-xs text-red-400 mt-1">{uploadErr}</p>}
@@ -1705,7 +1656,7 @@ function ImageManager({
                     <div className="flex items-start justify-between gap-1">
                       <div className="min-w-0">
                         <p className={`truncate font-mono text-xs font-semibold ${isDark ? "text-stone-300" : "text-stone-700"}`}>{img.id}</p>
-                        <p className={`text-[10px] ${isDark ? "text-stone-600" : "text-stone-400"}`}>{img.orientation}</p>
+                        <p className={`text-xs ${isDark ? "text-stone-600" : "text-stone-400"}`}>{img.orientation}</p>
                       </div>
                       <div className="flex shrink-0 gap-1">
 
@@ -1768,7 +1719,7 @@ function ImageManager({
                     {/* Cover toggle */}
                     <button
                       onClick={() => onCoverChange(isCover ? "" : img.id)}
-                      className={`w-full rounded-md px-2 py-1 text-[10px] font-semibold uppercase tracking-wider transition-colors ${
+                      className={`w-full rounded-md px-2 py-1 text-sm font-medium transition-colors ${
                         isCover
                           ? "bg-amber-600 text-amber-50"
                           : isDark ? "bg-stone-800 text-stone-400 hover:bg-stone-700 hover:text-stone-200" : "bg-stone-100 text-stone-500 hover:bg-stone-200 hover:text-stone-700"
@@ -1807,7 +1758,7 @@ export default function BlogEditPage({ params }: PageProps) {
   const isNew = slug === "new";
   const router = useRouter();
 
-  const [theme,         setTheme]         = useState<Theme>("dark");
+  const { theme, isDark, toggleTheme } = useBlogTheme();
   const [draft,         setDraft]         = useState<DraftPost>(emptyDraft());
   const [activeLang,    setActiveLang]    = useState<LanguageCode>("en");
   const [languages,     setLanguages]     = useState<LanguageOption[]>(LANGUAGE_FALLBACK);
@@ -1819,10 +1770,6 @@ export default function BlogEditPage({ params }: PageProps) {
   const [activeTab,     setActiveTab]     = useState<"meta" | "content" | "images" | "sources">("meta");
   const [postId,        setPostId]        = useState<number | null>(null);
   const [managedImages, setManagedImages] = useState<ManagedImage[]>([]);
-
-  useEffect(() => {
-    if (window.matchMedia("(prefers-color-scheme: light)").matches) setTheme("light");
-  }, []);
 
   useEffect(() => { apiFetchLanguages().then(setLanguages).catch(() => {}); }, []);
 
@@ -1842,7 +1789,6 @@ export default function BlogEditPage({ params }: PageProps) {
       .finally(() => setLoading(false));
   }, [slug, isNew]);
 
-  const isDark = theme === "dark";
   const activeTrans = draft.translations[activeLang];
 
   function setActiveTrans(t: DraftTranslation) {
@@ -1915,25 +1861,27 @@ export default function BlogEditPage({ params }: PageProps) {
     } finally { setSaving(false); }
   }, [draft, isNew, slug, router]);
 
+  const shell = {
+    className: `mb mb-editor ${isDark ? "mb-editor-dark" : ""}`,
+    "data-theme": theme ?? undefined,
+  };
+
   if (loading) {
     return (
-      <div className={`flex min-h-screen items-center justify-center ${isDark ? "bg-stone-950" : "bg-stone-50"}`}>
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-amber-500 border-t-transparent" />
-          <p className={`text-sm ${isDark ? "text-stone-500" : "text-stone-400"}`}>Loading post…</p>
-        </div>
+      <div {...shell}>
+        <div className="mb-state" role="status">Loading post…</div>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className={`flex min-h-screen flex-col items-center justify-center gap-4 px-4 ${isDark ? "bg-stone-950 text-stone-400" : "bg-stone-50 text-stone-500"}`}>
-        <p className="text-xl font-bold text-red-400">Failed to load post</p>
-        <p className="max-w-md text-sm text-red-300">{error}</p>
-        <button onClick={() => router.back()} className="rounded-lg bg-stone-800 px-4 py-2 text-sm text-stone-200 hover:bg-stone-700">
-          ← Go Back
-        </button>
+      <div {...shell}>
+        <div className="mb-state" role="alert">
+          <h1>This post couldn’t be loaded</h1>
+          <p>{error}</p>
+          <button onClick={() => router.back()} className="mb-btn mb-btn-quiet">Go back</button>
+        </div>
       </div>
     );
   }
@@ -1941,82 +1889,53 @@ export default function BlogEditPage({ params }: PageProps) {
   const activeLangs  = Object.keys(draft.translations) as LanguageCode[];
   const addableLangs = LANGUAGE_FALLBACK.filter((l) => !activeLangs.includes(l.code));
 
-  const headerClass     = isDark ? "border-stone-900 bg-stone-950/90" : "border-stone-200 bg-stone-50/90";
   const successBarClass = isDark ? "border-emerald-800 bg-emerald-950/40 text-emerald-400" : "border-emerald-300 bg-emerald-50 text-emerald-700";
   const errorBarClass   = isDark ? "border-red-800 bg-red-950/40 text-red-400" : "border-red-300 bg-red-50 text-red-700";
 
   return (
-    <div
-      className={`min-h-screen transition-colors duration-300 ${isDark ? "bg-stone-950 text-stone-100" : "bg-stone-50 text-stone-900"}`}
-      style={{ fontFamily: BODY_FONT }}
-    >
-      <style>{`@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=DM+Sans:wght@300;400;500;600&family=Noto+Sans+Malayalam:wght@300;400;500;600;700&display=swap');`}</style>
-
-      <header className={`sticky top-0 z-30 border-b backdrop-blur ${headerClass}`}>
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => router.push("/modelblog/blog")}
-              className={`text-sm ${isDark ? "text-stone-500 hover:text-stone-200" : "text-stone-400 hover:text-stone-800"}`}
-            >
-              ← Blog
-            </button>
-            <span className={`text-xs ${isDark ? "text-stone-700" : "text-stone-300"}`}>/</span>
-            <span className={`text-sm font-semibold ${isDark ? "text-amber-400" : "text-amber-700"}`}>
-              {isNew ? "New Post" : `Edit: ${draft.slug}`}
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <ThemeToggle theme={theme} onToggle={() => setTheme(isDark ? "light" : "dark")} />
-            {!isNew && (
-              <button
-                onClick={() => router.push(`/modelblog/blog/${draft.slug}`)}
-                className={`text-xs ${isDark ? "text-stone-500 hover:text-stone-200" : "text-stone-400 hover:text-stone-800"}`}
-              >
-                Preview →
-              </button>
-            )}
-            <button
-              onClick={handleSave}
-              disabled={saving}
-              className="flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-amber-50 hover:bg-amber-500 disabled:opacity-50 transition-colors"
-            >
-              {saving ? (
-                <>
-                  <span className="h-3.5 w-3.5 animate-spin rounded-full border border-amber-200 border-t-transparent" />
-                  Saving…
-                </>
-              ) : isNew ? "Create Post" : "Save Changes"}
-            </button>
-          </div>
+    <div {...shell}>
+      <header className="mb-bar">
+        <div className="flex min-w-0 items-baseline gap-4">
+          <Link href="/modelblog/blog" className="mb-back">Articles</Link>
+          <h1 className="truncate text-lg">
+            {isNew ? "New post" : draft.translations.en?.title || draft.slug}
+          </h1>
+        </div>
+        <div className="mb-tools">
+          <ThemeToggle onToggle={toggleTheme} />
+          {!isNew && (
+            <Link href={`/modelblog/blog/${draft.slug}`} className="mb-btn mb-btn-quiet">View post</Link>
+          )}
+          <button onClick={handleSave} disabled={saving} className="mb-btn">
+            {saving ? "Saving…" : isNew ? "Create post" : "Save changes"}
+          </button>
         </div>
       </header>
 
       {saveSuccess && (
-        <div className={`border-b px-4 py-2.5 text-sm font-medium ${successBarClass}`}>✓ Saved successfully</div>
+        <div role="status" className={`mt-4 rounded-md border px-4 py-2.5 text-sm font-medium ${successBarClass}`}>Changes saved</div>
       )}
       {saveError && (
-        <div className={`border-b px-4 py-2.5 ${errorBarClass}`}>
+        <div role="alert" className={`mt-4 rounded-md border px-4 py-2.5 ${errorBarClass}`}>
           <p className="mb-1 text-sm font-semibold">Save failed</p>
           <pre className="whitespace-pre-wrap text-xs">{saveError}</pre>
         </div>
       )}
 
-      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
-        <div className="mb-6 flex gap-1 flex-wrap">
-          {(["meta", "content", "images", "sources"] as const).map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={`rounded-lg px-4 py-2 text-sm font-medium capitalize transition-colors ${
-                activeTab === tab
-                  ? "bg-amber-600 text-amber-50"
-                  : isDark ? "text-stone-500 hover:text-stone-200" : "text-stone-500 hover:text-stone-800"
-              }`}
-            >
-              {tab}
-            </button>
-          ))}
+      <div className="py-4">
+        <div className="mb-filters">
+          <div className="mb-tabs" role="group" aria-label="Editor section">
+            {([
+              ["meta", "Details"],
+              ["content", "Content"],
+              ["images", "Images"],
+              ["sources", "Sources"],
+            ] as const).map(([tab, label]) => (
+              <button key={tab} type="button" aria-pressed={activeTab === tab} onClick={() => setActiveTab(tab)}>
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* META tab */}
@@ -2035,7 +1954,7 @@ export default function BlogEditPage({ params }: PageProps) {
                   <div>
                     <Label isDark={isDark}>Tags</Label>
                     <TagsEditor tags={draft.tags} onChange={(tags) => setDraft((d) => ({ ...d, tags }))} isDark={isDark} />
-                    <p className={`mt-1 text-[10px] ${isDark ? "text-stone-600" : "text-stone-400"}`}>Press Enter or comma to add · Backspace removes last</p>
+                    <p className={`mt-1 text-xs ${isDark ? "text-stone-600" : "text-stone-400"}`}>Press Enter or comma to add · Backspace removes last</p>
                   </div>
                 </div>
                 <div className="mt-4 flex items-center gap-3">
@@ -2086,7 +2005,7 @@ export default function BlogEditPage({ params }: PageProps) {
                             </div>
                           )}
                           <div className={`px-1.5 py-1 ${isDark ? "bg-stone-900" : "bg-white"}`}>
-                            <p className="truncate font-mono text-[9px] text-stone-500">{img.id}</p>
+                            <p className="truncate font-mono text-xs text-stone-500">{img.id}</p>
                           </div>
                         </button>
                       );
@@ -2134,10 +2053,9 @@ export default function BlogEditPage({ params }: PageProps) {
                 <button className="text-amber-500 underline" onClick={() => setActiveTab("images")}>Go to Images tab</button> to upload some.
               </div>
             )}
-            <div className={`flex items-start gap-3 rounded-lg border px-4 py-3 text-xs ${isDark ? "border-amber-900/40 bg-amber-950/10 text-amber-600" : "border-amber-200 bg-amber-50 text-amber-700"}`}>
+            <div className={`flex items-start gap-3 rounded-lg border px-4 py-3 text-xs ${isDark ? "border-amber-900/40 bg-amber-950/10 text-amber-400" : "border-amber-200 bg-amber-50 text-amber-700"}`}>
               <span>
-                <span className="font-semibold">Content blocks</span> — add paragraphs and images in any order within each section using the block editor.
-                Add sources in the <button className="underline" onClick={() => setActiveTab("sources")}>Sources tab</button> first to enable inline references.
+                Add paragraphs and images to each section in any order. To cite something inline, first add it in the <button className="underline" onClick={() => setActiveTab("sources")}>Sources tab</button>.
               </span>
             </div>
 
@@ -2169,7 +2087,7 @@ export default function BlogEditPage({ params }: PageProps) {
               <Card isDark={isDark}>
                 <p className={`text-sm ${isDark ? "text-stone-500" : "text-stone-400"}`}>
                   No translation for this language yet. Go to the{" "}
-                  <button className="text-amber-500 underline" onClick={() => setActiveTab("meta")}>Meta tab</button> to add it.
+                  <button className="text-amber-500 underline" onClick={() => setActiveTab("meta")}>Details tab</button> to add it.
                 </p>
               </Card>
             )}
@@ -2204,4 +2122,4 @@ export default function BlogEditPage({ params }: PageProps) {
       </div>
     </div>
   );
-}
+}

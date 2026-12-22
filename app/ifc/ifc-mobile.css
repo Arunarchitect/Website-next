@@ -17,6 +17,8 @@
   .ifc-zoom { top: 104px; left: 8px; transform: none; }
   .ifc-zstep { display: none; }
   .ifc-toast { top: 112px; }
+  .ifc-openbtn { bottom: calc(var(--dock) + 178px); }
+  .ifc-canvas-wrap:has(.ifc-selbar) .ifc-openbtn { bottom: calc(var(--dock) + 214px); }
   .ifc-inside { top: 112px; max-width: calc(100% - 150px); max-height: 28%; }
 
   .ifc-menus { top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); left: 8px; right: 8px; z-index: 22; }
@@ -91,7 +93,8 @@
   .ifc-canvas-wrap:has(.ifc-mbar.open) :is(.ifc-status, .ifc-exbar, .ifc-selbar) { display: none; }
   .ifc-toast { top: 58px; }
   .ifc-inside { top: 58px; max-height: 45%; }
-  .ifc-openbtn { top: calc(50% + 16px); }
+  .ifc-openbtn, .ifc-canvas-wrap:has(.ifc-selbar) .ifc-openbtn { bottom: 72px; }
+  .ifc-canvas-wrap:has(.ifc-selbar) .ifc-openbtn { display: none !important; }
 
   /* Thumbs: movement bottom left, jump bottom right, bars between them. */
   .ifc-joy { width: 96px; height: 96px; left: 12px; bottom: 12px; }

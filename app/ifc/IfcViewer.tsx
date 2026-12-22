@@ -1146,14 +1146,15 @@ export default function IfcViewer({
                 the location and north once per model.
               </p>
               <p>
-                <b>Drawers</b>: in Walk or Fly, double-tap a drawer or cupboard
-                shutter, or go close and press Open. The same again closes it.
+                <b>Drawers</b>: in Walk or Fly, tap the dot on a drawer or
+                cupboard shutter to open or close it. Open all and Close all
+                are at the top; ◉ hides the dots.
               </p>
                             <p className="ifc-keys">
                 Desktop: right-drag pans · wheel zooms · F focus · H hide ·
                 Shift+H hide others · I isolate · Alt+H show all · Ctrl+Z undo ·
                 Ctrl+Shift+Z redo · 0 home · Esc deselect · W A S D move in
-                Walk and Fly · E opens the drawer you look at in Walk.
+                Walk and Fly · E opens or closes the drawer you face, Shift+E closes all, in Walk.
               </p>
             </div>
           )}

@@ -31,6 +31,16 @@ const ICONS = {
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3",
   copy: "M9 9h11v11H9zM5 15V4h11",
   pencil: "M4 20h4L20 8l-4-4L4 16zM13 7l4 4",
+  bold: "M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z",
+  italic: "M10 5h8M6 19h8M14 5l-4 14",
+  link: "M10 14a4 4 0 0 0 5.7 0l3.6-3.6a4 4 0 0 0-5.7-5.7L12.5 5.8M14 10a4 4 0 0 0-5.7 0l-3.6 3.6a4 4 0 0 0 5.7 5.7l1.1-1.1",
+  bullets: "M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01",
+  numbers: "M10 6h11M10 12h11M10 18h11M3.5 4.5 5 4v4.5M3.5 15.5a1.5 1.5 0 0 1 2.6 1L3.5 20H6.5",
+  table: "M3 5h18v14H3zM3 10h18M3 14.5h18M9 5v14M15 5v14",
+  undo: "M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3",
+  redo: "M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  swap: "M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4",
   eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
   users: "M9 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM2 20c0-3 3-5 7-5s7 2 7 5M16 4.3a4 4 0 0 1 0 7.4M18.5 15.3c2.2.7 3.5 2.3 3.5 4.7",
 } as const;
@@ -46,7 +56,7 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={name === "grip" ? 3 : 2}
+      strokeWidth={name === "grip" || name === "more" ? 3 : 2}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -140,11 +150,13 @@ export function Menu({
   label,
   icon,
   disabled,
+  compact = false,
   children,
 }: {
   label: string;
   icon?: IconName;
   disabled?: boolean;
+  compact?: boolean; // icon only; the label becomes the tooltip
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -167,15 +179,17 @@ export function Menu({
   return (
     <div className="rp-menu" ref={ref}>
       <button
-        className="rp-btn"
+        className={compact ? "rp-icon-btn" : "rp-btn"}
+        title={compact ? label : undefined}
+        aria-label={compact ? label : undefined}
         onClick={() => setOpen((o) => !o)}
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
       >
         {icon && <Icon name={icon} />}
-        {label}
-        <Icon name="chevron-down" size={14} />
+        {!compact && label}
+        {!compact && <Icon name="chevron-down" size={14} />}
       </button>
       {open && (
         <div className="rp-menu-pop rp-right" role="menu" onClick={() => setOpen(false)}>
@@ -198,4 +212,4 @@ export function useDark(): boolean {
     return () => mq.removeEventListener("change", on);
   }, []);
   return dark;
-}
+}

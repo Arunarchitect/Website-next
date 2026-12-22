@@ -16,6 +16,8 @@
     "@ifc-lite/geometry": "10.1.0",
     "@ifc-lite/parser": "11.4.3",
     "@ifc-lite/renderer": "9.0.0",
+    "@milkdown/crepe": "^7.26.1",
+    "@milkdown/kit": "^7.26.1",
     "@reduxjs/toolkit": "^2.7.0",
     "@uiw/react-codemirror": "^4.25.13",
     "async-mutex": "^0.5.0",

@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Always finish title and share tags before sending the page, so every app that
+  // builds link previews finds them in <head>.
+  htmlLimitedBots: /.*/,
   images: {
     domains: [
       "img.youtube.com",

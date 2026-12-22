@@ -20,7 +20,11 @@ app/reports/
     page.tsx                Reader: what clients see (cover, contents, text, download)
     readerMarkdown.ts       Turns Quarto-only syntax into plain Markdown for the reader
     ShareDialog.tsx         Client access on / off
-    edit/page.tsx           Editor: sections, images strip, export, Copy for AI, Paste JSON
+    edit/page.tsx           Editor page: outline, pictures, saving, export, AI assistant
+    SectionCard.tsx         One section: visual editor, or Markdown with preview
+    VisualEditor.tsx        Word-style editor (Milkdown); reads and writes Markdown
+    EditorToolbar.tsx       Formatting buttons for the visual editor
+    editorTypes.ts          Shared editor types; needsMarkdown()
     ReportJsonTool.tsx      JSON build / validate / apply logic and the Paste dialog
 ```
 
@@ -32,7 +36,7 @@ inline (see section 3).
 Dependencies (pnpm):
 
 ```bash
-pnpm install @uiw/react-codemirror @codemirror/lang-markdown react-markdown remark-gfm
+pnpm install @milkdown/crepe @milkdown/kit @uiw/react-codemirror @codemirror/lang-markdown react-markdown remark-gfm
 ```
 
 Environment (`.env.local`):
@@ -95,27 +99,31 @@ const api = (path: string, init: RequestInit = {}) => {
 ### `/reports/[id]/edit` (editor)
 
 - Loads `GET /docs/<id>/`, which includes `sections` and `images`.
-- Header: title, `organisation › project`, buttons **Copy for AI**,
-  **Paste JSON**, **Export HTML / PDF / Word**, and a status message.
-- **Images strip**: thumbnails with their `img:ID` and a **Copy ref** button.
-- Each section: title input (editor label only), **+ Image**, **Copy for AI**
-  (that section only), **↑ ↓**, **Save**, **Delete**, and a CodeMirror editor
-  next to a live preview.
-- Saving is **per section** (`PATCH /sections/<id>/`). A `dirty` set tracks
-  unsaved sections. Export uses the server's saved content, so save first.
-- **+ Add section** creates `## New section` at the end.
-- Reordering swaps two sections' `order` values with two PATCH calls.
+- Text is edited visually, like Word. Click in the text, then use the toolbar:
+  style (normal, heading, subheading), bold, italic, link, lists, table,
+  picture, undo and redo. Hover a table edge to add rows or columns.
+- **What is stored is still Markdown**, because export, the reader page and the
+  AI assistant use it. Text you don't touch is saved exactly as it was. An
+  edited table only gets its columns padded.
+- **More → Edit as Markdown** shows the Markdown with a live preview. The choice
+  is remembered in the browser (`rp-edit-mode`).
+- Sections with Quarto-only syntax (`:::`, `{{< >}}`, `{width=..}`, `$$`) always
+  open as Markdown, because the visual editor would damage it. The rule is
+  `needsMarkdown()` in `editorTypes.ts`.
+- Changes save by themselves about a second after you stop typing
+  (`PATCH /sections/<id>/`). Export and **View report** save first.
+- **⋯** on a section: edit with AI, move, delete. Sections can also be dragged
+  in the outline.
 
-### Section title vs heading
+### Section title
 
-The title box is a label for the editor only. The heading in the exported report
-is the `##` line inside the content.
+The name in the outline follows the first heading in the section's text.
 
 ## 5. Images
 
-- Upload: **+ Image** → `POST /docs/<id>/upload_image/` (multipart `image`,
-  `caption` = file name). The returned `markdown` (`![caption](img:ID)`) is
-  appended to that section. **Save the section afterwards.**
+- Upload: **Picture** in the toolbar, or paste or drop a file into the text →
+  `POST /docs/<id>/upload_image/`. It is placed below the paragraph with the cursor.
+- **Insert** under a thumbnail places a picture that is already uploaded.
 - Text refers to images only as `![caption](img:ID)`.
 - Preview: `ReactMarkdown` gets `urlTransform`, which maps `img:ID` to the real
   URL from `images` (falls back to `defaultUrlTransform`). Image files are
