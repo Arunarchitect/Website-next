@@ -3,7 +3,9 @@
 // Builds its own DOM, like measure.ts. Call update() every frame, after the render.
 import type { Renderer } from "@ifc-lite/renderer";
 import { clamp } from "./ifc-utils";
-import type { V3 } from "./ifc-utils";
+import type { Box, V3 } from "./ifc-utils";
+import { cardArea, controlRects, inside, keepClear, overlap, searchPlace, SPOTS, spotRect } from "./placing";
+import type { Rect } from "./placing";
 import { createVoice, speechFor } from "./voice";
 
 // ---------- Tuning ----------
@@ -18,7 +20,7 @@ const IDENTIFY_MS = 160; // time between identify checks
 const EDGE = { top: 60, bottom: 90, side: 8 }; // px kept clear of cards (bottom: at least)
 const GAP = 6; // px between cards
 // On-screen controls that cards must not cover.
-const CONTROLS = ".ifc-joy, .ifc-vert, .ifc-jump, .ifc-through, .ifc-zoom, .ifc-mbar, .ifc-exbar, .ifc-selbar, .ifc-status, .ifc-menus, .ifc-pop, .ifc-secbar, .ifc-sheet";
+const CONTROLS = ".ifc-joy, .ifc-vert, .ifc-jump, .ifc-through, .ifc-zoom, .ifc-mbar, .ifc-exbar, .ifc-selbar, .ifc-status, .ifc-menus, .ifc-pop, .ifc-secbar, .ifc-sheet, .ifc-photo";
 
 // ---------- Types ----------
 export type LabelInfo = {
@@ -47,6 +49,7 @@ export const EXPLAIN_OFF: ExplainState = {
 type Deps = {
   view: () => { hiddenIds: Set<number>; isolatedIds: Set<number> | null };
   describe: (id: number) => LabelInfo;
+  boxOf: (id: number) => Box | null;
   highlight: (id: number | null) => void; // object being explained
   onChange: (s: ExplainState) => void;
   say: (msg: string) => void;
@@ -54,22 +57,9 @@ type Deps = {
 type Hit = { id: number; p: V3; dist: number };
 type Sample = Hit & { x: number; y: number };
 type Item = { id: number; at: V3; info: LabelInfo; count: number };
-type Label = { at: V3; card: HTMLElement; dot: HTMLElement; line: SVGLineElement; spot: number };
-type Rect = { x: number; y: number; w: number; h: number };
+type Label = { at: V3; box: Box | null; card: HTMLElement; dot: HTMLElement; line: SVGLineElement; spot: number };
 
 const NS = "http://www.w3.org/2000/svg";
-
-// Where a card may sit around its dot: direction, then distance in px. The first free one wins.
-const SPOTS: [number, number, number][] = [44, 84, 130].flatMap((d) =>
-  [
-    [1, -1],
-    [-1, -1],
-    [1, 1],
-    [-1, 1],
-    [0, -1],
-    [0, 1],
-  ].map(([sx, sy]) => [sx, sy, d] as [number, number, number]),
-);
 
 // Turns the scan's samples into a short list, ordered left to right.
 export function chooseItems(samples: Sample[], describe: (id: number) => LabelInfo): Item[] {
@@ -134,15 +124,19 @@ export function createExplain(
   // ---------- DOM ----------
   const layer = document.createElement("div");
   layer.className = "ifc-explain";
+  layer.dataset.photo = ""; // part of saved pictures
   layer.style.cssText = "position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:4";
   const svg = document.createElementNS(NS, "svg");
   svg.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
   const cross = document.createElement("div");
   cross.className = "ifc-cross";
-  cross.style.cssText = "position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:none";
-  layer.append(svg, cross);
-  host.appendChild(layer);
-  signal.addEventListener("abort", () => layer.remove());
+  cross.style.cssText = "position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:none;pointer-events:none;z-index:4";
+  layer.append(svg);
+  host.append(layer, cross);
+  signal.addEventListener("abort", () => {
+    layer.remove();
+    cross.remove();
+  });
 
   // ---------- State ----------
   let phase: ExplainPhase = "off";
@@ -171,7 +165,7 @@ export function createExplain(
     });
 
   // ---------- Labels ----------
-  function makeLabel(at: V3, info: LabelInfo, count: number): Label {
+  function makeLabel(id: number, at: V3, info: LabelInfo, count: number): Label {
     const card = document.createElement("div");
     card.className = "ifc-lbl ifc-glass";
     card.style.cssText = "position:absolute;left:0;top:0";
@@ -198,7 +192,7 @@ export function createExplain(
     svg.appendChild(line);
     layer.append(dot, card);
     layoutKey = "";
-    return { at, card, dot, line, spot: 0 };
+    return { at, box: deps.boxOf(id), card, dot, line, spot: 0 };
   }
   function dropLabel(l: Label) {
     l.card.remove();
@@ -223,17 +217,11 @@ export function createExplain(
     const bar = host.parentElement?.querySelector<HTMLElement>(".ifc-exbar");
     const low = bar?.offsetHeight ? Math.max(EDGE.bottom, h - bar.offsetTop + 8) : EDGE.bottom;
 
-    const origin = canvas.getBoundingClientRect();
-    const placed: Rect[] = [...(host.parentElement ?? host).querySelectorAll(CONTROLS)].flatMap((el) => {
-      const r = el.getBoundingClientRect();
-      return r.width ? [{ x: r.left - origin.left, y: r.top - origin.top, w: r.width, h: r.height }] : [];
-    });
+    const placed = controlRects(host, canvas, CONTROLS);
+    const area = cardArea(host, { x: EDGE.side, y: EDGE.top, w: w - 2 * EDGE.side, h: h - low - EDGE.top }, w, h);
     const free = (r: Rect) =>
-      r.x >= EDGE.side &&
-      r.y >= EDGE.top &&
-      r.x + r.w <= w - EDGE.side &&
-      r.y + r.h <= h - low &&
-      !placed.some((q) => r.x < q.x + q.w + GAP && r.x + r.w + GAP > q.x && r.y < q.y + q.h + GAP && r.y + r.h + GAP > q.y);
+      inside(r, area) &&
+      !placed.some((q) => overlap(r, q, GAP));
 
     // Newest first, so the one being explained gets the best place.
     for (let i = all.length - 1; i >= 0; i--) {
@@ -247,33 +235,19 @@ export function createExplain(
         l.card.style.display = "";
         const cw = l.card.offsetWidth;
         const ch = l.card.offsetHeight;
-        const at = (k: number): Rect => {
-          const [sx, sy, d] = SPOTS[k];
-          const x = sx === 0 ? s.x - cw / 2 : sx > 0 ? s.x + d * 0.6 : s.x - d * 0.6 - cw;
-          const y = sy > 0 ? s.y + d * 0.6 : s.y - d * 0.6 - ch;
-          return { x, y, w: cw, h: ch };
-        };
+        // Beside the object, not on it. The one being explained stays clear of all cards.
+        const keep = keepClear(camera, l.box, s, w, h);
+        const current = i === all.length - 1;
+        if (current) placed.push(keep);
+        const at = (k: number) => spotRect(k, keep, cw, ch);
         // Stay where it was if possible, so cards don't jump while you look around.
-        const order = [l.spot, ...SPOTS.keys()];
-        const spot = order.find((k) => free(at(k)));
+        const spot = [l.spot, ...SPOTS.keys()].find((k) => free(at(k)));
         if (spot !== undefined) {
           l.spot = spot;
           rect = at(spot);
-        } else if (i === all.length - 1) {
-          // The current one is always shown: take the free place nearest to its dot.
-          const gap = (r: Rect) => Math.hypot(r.x + cw / 2 - s.x, r.y + ch / 2 - s.y);
-          for (let y = EDGE.top; y + ch <= h - low; y += 16)
-            for (let x = EDGE.side; x + cw <= w - EDGE.side; x += 16) {
-              const r = { x, y, w: cw, h: ch };
-              if ((!rect || gap(r) < gap(rect)) && free(r)) rect = r;
-            }
-          // No free place at all: just keep it on the screen.
-          const r = at(l.spot);
-          rect ??= {
-            ...r,
-            x: clamp(r.x, EDGE.side, Math.max(EDGE.side, w - EDGE.side - cw)),
-            y: clamp(r.y, EDGE.top, Math.max(EDGE.top, h - low - ch)),
-          };
+        } else if (current) {
+          // The current one is always shown.
+          rect = searchPlace(area, s, keep, cw, ch, free);
         }
       }
       l.card.style.display = rect ? "" : "none";
@@ -353,7 +327,7 @@ export function createExplain(
     const item = items[labels.length];
     if (!item) return;
     labels.forEach((l) => l.card.classList.add("small")); // earlier ones keep only their title
-    labels.push(makeLabel(item.at, item.info, item.count));
+    labels.push(makeLabel(item.id, item.at, item.info, item.count));
     deps.highlight(item.id);
     nextAt = performance.now() + STEP_MS;
     cutOff = false;
@@ -421,7 +395,7 @@ export function createExplain(
     candidate = id;
     if (!steady || id === pointId) return;
     if (pointLabel) dropLabel(pointLabel);
-    pointLabel = hit ? makeLabel(hit.p, deps.describe(hit.id), 1) : null;
+    pointLabel = hit ? makeLabel(hit.id, hit.p, deps.describe(hit.id), 1) : null;
     pointId = id;
     // Name only: the target changes often while you look around.
     if (hit) voice.say(speechFor(deps.describe(hit.id), 1, true));

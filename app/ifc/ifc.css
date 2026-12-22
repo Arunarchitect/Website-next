@@ -1,5 +1,9 @@
 /* ---------- Page shell ---------- */
-.ifc-page { display: flex; flex-direction: column; height: calc(100dvh - var(--ifc-offset, 0px)); background: #121212; color: #eee; font-family: system-ui, sans-serif; }
+/* The site layout centres pages in a narrow column; the viewer uses the whole window. */
+div:has(> .ifc-page) { max-width: none; margin: 0; padding: 0; }
+/* The site layout centres pages in a narrow column; the viewer uses the full width. */
+div:has(> .ifc-page) { max-width: none; margin: 0; padding: 0; }
+.ifc-page { display: flex; flex-direction: column; height: calc(100dvh - var(--ifc-offset, 64px)); background: #121212; color: #eee; font-family: system-ui, sans-serif; }
 .ifc-topbar { display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: #1e1e1e; border-bottom: 1px solid #333; flex-wrap: wrap; }
 .ifc-btn { background: #2b2b2b; color: #eee; border: 1px solid #3a3a3a; border-radius: 8px; padding: 8px 12px; font-size: 14px; cursor: pointer; min-height: 40px; }
 .ifc-btn:hover:not(:disabled) { background: #383838; }
@@ -242,6 +246,16 @@
 .ifc-cross { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.5), inset 0 0 0 1px rgba(0,0,0,.5); }
 @keyframes ifc-lbl-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .ifc-lbl { animation: none; } }
+
+/* ---------- Electrical labels ---------- */
+.ifc-elec { width: max-content; max-width: 170px; padding: 3px 7px; border-radius: 6px; background: rgba(22,22,30,.88); border-left: 3px solid #fbbf24; color: #eee; font-size: 11px; line-height: 1.3; }
+.ifc-elec-h { color: #fde68a; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ifc-elec-tag { font-weight: 600; overflow-wrap: anywhere; }
+.ifc-elec-note { color: #c8c8d8; overflow-wrap: anywhere; }
+.ifc-elec-dim { fill: #92400e; stroke: #fff; stroke-width: 3px; paint-order: stroke; font-size: 12px; font-weight: 700; text-anchor: middle; }
+.ifc-elec-line { fill: none; stroke: #d97706; stroke-width: 1.5; }
+/* An extra menu button: narrower ones keep clear of the tools. */
+@container viewer (min-width: 780.02px) and (max-width: 900px) { .ifc-round { width: 46px; } }
 
 /* Sun panel on touch screens: bigger targets */
 @media (pointer: coarse) {

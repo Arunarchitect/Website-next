@@ -1,4 +1,5 @@
 import type { StatsData } from "./stats";
+import type { ElecOptions } from "./electrical";
 import type { extractPropertiesOnDemand } from "@ifc-lite/parser";
 
 // ---------- Types ----------
@@ -6,7 +7,7 @@ export type V3 = { x: number; y: number; z: number };
 export type Box = { min: V3; max: V3 };
 export type Mode = "orbit" | "pan" | "walk" | "fly";
 export type LayerKey = "openings" | "spaces" | "types" | "demolished";
-export type Panel = null | "views" | "layers" | "help" | "info" | "drawings" | "section" | "search" | "sun" | "stats";
+export type Panel = null | "views" | "layers" | "help" | "info" | "drawings" | "section" | "search" | "sun" | "stats" | "electrical";
 
 export const VIEWS = [
   { id: "iso", label: "Isometric" },
@@ -86,6 +87,7 @@ export type Api = {
   explain(action: "play" | "pause" | "next" | "replay" | "close"): void; // play also resumes
   identify(on: boolean): void;
   voice(on: boolean): void; // speaker for Explain and Identify
+  electrical(o: ElecOptions): void; // labels on switches, sockets, lights
   stats(): Promise<StatsData | null>; // spaces, zones, areas for the Space stats panel
   showIds(ids: number[], isolate: boolean): void; // highlight (or isolate) and frame
   zoneColors(m: Map<number, [number, number, number, number]> | null): void;

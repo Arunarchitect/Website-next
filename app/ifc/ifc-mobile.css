@@ -50,6 +50,24 @@
   .ifc-canvas-wrap:has(.ifc-photo.open) :is(.ifc-zoom, .ifc-exbar) { display: none; }
 }
 
+/* Phones: one line per switch, so the card stays small. */
+@container viewer (max-width: 559.98px) or (max-height: 500px) {
+  .ifc-elec { max-width: 180px; padding: 2px 6px; font-size: 10px; line-height: 1.25; }
+  .ifc-elec-row { display: flex; gap: 5px; }
+  .ifc-elec-tag { flex: none; max-width: 90px; }
+  .ifc-elec-note { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ifc-lbl { max-width: 160px; padding: 6px 8px; font-size: 11px; }
+  .ifc-lbl-title { font-size: 12px; }
+  .ifc-lbl:not(.small) :is(.ifc-lbl-title, .ifc-lbl-row .v) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+}
+
+/* While a photo is saved: full text, one line per switch, whatever the screen. */
+.ifc-shooting [data-photo] { overflow: visible !important; }
+.ifc-shooting .ifc-elec { max-width: 340px; padding: 4px 8px; font-size: 11px; line-height: 1.35; }
+.ifc-shooting .ifc-elec-row { display: flex; gap: 6px; }
+.ifc-shooting .ifc-elec-tag { flex: none; max-width: none; white-space: nowrap; }
+.ifc-shooting .ifc-elec-note { min-width: 0; white-space: normal; overflow: visible; }
+
 /* Short upright phone: no room for the rail while walking with something selected. */
 @container viewer (max-width: 559.98px) and (max-height: 600px) {
   .ifc-canvas-wrap:has(.ifc-joy):has(.ifc-selbar) .ifc-zoom { display: none; }
@@ -63,7 +81,7 @@
   .ifc-mbar { top: 8px; left: 214px; max-height: calc(100% - 16px); }
   .ifc-mbar .ifc-act { min-height: 36px; }
   .ifc-menus { top: 8px; right: 8px; gap: 3px; }
-  .ifc-round { width: 40px; height: 44px; }
+  .ifc-round { width: 36px; height: 44px; }
   .ifc-round .t { display: none; }
   .ifc-zoom { top: 58px; left: 8px; transform: none; flex-direction: row; padding: 3px; }
   .ifc-zbtn { width: 34px; height: 34px; }

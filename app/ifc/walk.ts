@@ -28,7 +28,7 @@ const DIVE_TIME = 0.8; // seconds a dive can float
 
 type MeshLike = WalkPiece & { expressId: number };
 // Newer renderer methods are optional, so older versions still work.
-type SceneLike = {
+export type SceneLike = {
   iterateMeshData: () => Iterable<MeshLike>;
   getEntityBoundingBox: (id: number) => unknown;
   getAllMeshDataExpressIds?: () => Iterable<number>;
@@ -38,7 +38,7 @@ type SceneLike = {
   getInstancedMeshDataPieces?: (id: number) => readonly WalkPiece[] | undefined;
 };
 
-function sceneSource(scene: SceneLike): WalkGeometrySource {
+export function sceneSource(scene: SceneLike): WalkGeometrySource {
   let grouped: Map<number, WalkPiece[]> | null = null;
   const group = () => {
     if (!grouped) {

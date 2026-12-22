@@ -5,10 +5,14 @@ import { IfcParser, extractPropertiesOnDemand } from "@ifc-lite/parser";
 import { GeometryProcessor } from "@ifc-lite/geometry";
 import { Renderer } from "@ifc-lite/renderer";
 import { createMeasure } from "./measure";
-import { createWalker } from "./walk";
+import { createWalker, sceneSource } from "./walk";
+import type { SceneLike } from "./walk";
+import { WalkCollisionWorld } from "./walkcore/walkCollisionWorld";
 import { createExplain, EXPLAIN_OFF } from "./explain";
 import type { ExplainState } from "./explain";
 import { createDescriber } from "./labels";
+import { createElectrical, ELEC_DEFAULT, hasElectrical, readElectrical } from "./electrical";
+import type { ElecData, ElecOptions } from "./electrical";
 import { createMotion } from "./motion";
 import { createArWalk } from "./arwalk";
 import { createCapture } from "./capture";
@@ -107,6 +111,14 @@ export function useIfcViewer(file: File) {
   const [section, setSectionState] = useState<SectionState>(SECTION_DEFAULT);
   const [history, setHistory] = useState({ undo: 0, redo: 0 });
   const [explain, setExplain] = useState<ExplainState>(EXPLAIN_OFF);
+  const [elec, setElec] = useState<ElecOptions>(ELEC_DEFAULT);
+  const [elecData, setElecData] = useState<ElecData | null>(null); // null until first switched on
+  const [elecAny, setElecAny] = useState(false); // the model has electrical fixtures
+  const updateElec = (patch: Partial<ElecOptions>) => {
+    const next = { ...elec, ...patch };
+    setElec(next);
+    apiRef.current?.electrical(next);
+  };
   const { setIfcSite, sunRef, ...sunUi } = useSun(file.name);
 
   // Section state lives in a ref too, so the render loop reads it without re-running the effect.
@@ -722,7 +734,8 @@ export function useIfcViewer(file: File) {
         signal,
       );
       const ar = createArWalk(host, camera, () => modeRef.current, say, signal);
-      const photo = createCapture(host, canvas, renderer, say, signal);
+      let labelsReady = () => true; // set once the electrical labels exist
+      const photo = createCapture(host, canvas, renderer, say, signal, () => labelsReady());
       const sheet = createDrawingView(
         host,
         canvas,
@@ -813,6 +826,7 @@ export function useIfcViewer(file: File) {
           describe: createDescriber(store, (id) =>
             asBox(scene.getEntityBoundingBox(id)),
           ),
+          boxOf: (id) => asBox(scene.getEntityBoundingBox(id)),
           highlight: (id) => {
             explainIds = id === null ? null : new Set([id]);
           },
@@ -823,6 +837,81 @@ export function useIfcViewer(file: File) {
         },
         signal,
       );
+
+      // Electrical labels: tag, comment and height above the finished floor.
+      setElecAny(hasElectrical(store));
+      // Side distances: rays through the walk geometry, which is indexed. Curtains and the
+      // fixtures themselves are looked through; doors count as openings.
+      let elecWorld: WalkCollisionWorld | null = null;
+      const elecSkip = new Set<number>();
+      let elecWallsOnly: Set<number> | null = null;
+      let elecOnly: Set<number> | null = null; // when set, rays meet only these
+      const elecRay = (o: V3, d: V3, max: number) => {
+        elecWorld ??= new WalkCollisionWorld(sceneSource(scene as unknown as SceneLike), {
+          collidable: (id) =>
+            (!elecOnly || elecOnly.has(id)) &&
+            !elecSkip.has(id) &&
+            !explainSkip().has(id) &&
+            (!isolatedIds || isolatedIds.has(id)) &&
+            !/curtain(?!\s*wall)/i.test(store.entities.getName(id) ?? ""),
+        });
+        return elecWorld.raycast(o.x, o.y, o.z, d.x, d.y, d.z, max);
+      };
+      const electrical = createElectrical(
+        host,
+        canvas,
+        renderer,
+        {
+          view: () => ({
+            hiddenIds: explainSkip(), // rays also pass through spaces and annotations
+            isolatedIds,
+            model: hiddenVersion,
+            version: `${hiddenVersion}|${JSON.stringify(sectionRef.current)}`,
+          }),
+          walls: (o, d, max) => {
+            elecWallsOnly ??= new Set(
+              idsOfTypes(
+                store,
+                ["Wall", "WallStandardCase", "CurtainWall", "Column"].flatMap((t) => [`IFC${t.toUpperCase()}`, `Ifc${t}`]),
+              ),
+            );
+            elecOnly = elecWallsOnly;
+            const hit = elecRay(o, d, max);
+            elecOnly = null;
+            return hit;
+          },
+          cast: (o, d, max) => elecRay(o, d, max),
+          clipped: (p) => {
+            const s = sectionRef.current;
+            if (!s.on || !b0) return false;
+            const at = [p.x, p.y, p.z];
+            const lo = [b0.min.x, b0.min.y, b0.min.z];
+            const hi = [b0.max.x, b0.max.y, b0.max.z];
+            if (s.mode === "box")
+              return at.some((n, i) => n < mix(lo[i], hi[i], s.lo[i]) || n > mix(lo[i], hi[i], s.hi[i]));
+            const i = s.axis === "side" ? 0 : s.axis === "down" ? 1 : 2;
+            const cut = mix(lo[i], hi[i], s.pos / 100);
+            return s.flip ? at[i] < cut : at[i] > cut;
+          },
+          load: async () => {
+            searchModel ??= readModel(await getText());
+            if (signal.aborted) return null;
+            const found = readElectrical(
+              searchModel,
+              (id) => asBox(scene.getEntityBoundingBox(id)),
+              shift.z,
+              layerIds.demolished,
+            );
+            found.fixtures.forEach((f) => elecSkip.add(f.id));
+            return found;
+          },
+          onData: setElecData,
+          say,
+        },
+        signal,
+      );
+
+      labelsReady = () => electrical.ready;
 
       const phone = window.matchMedia("(pointer: coarse)").matches;
       let last = performance.now();
@@ -916,6 +1005,7 @@ export function useIfcViewer(file: File) {
         sheet.afterRender();
         measure.update();
         sheet.update();
+        electrical.update(!sheet.active && !ar.active);
         explainer.update(
           (modeRef.current === "walk" || modeRef.current === "fly") &&
             !ar.active &&
@@ -1065,6 +1155,7 @@ export function useIfcViewer(file: File) {
           }
         },
         clear: clearSelection,
+        electrical: (o) => electrical.set(o),
         stats: async () => {
           searchModel ??= readModel(await getText());
           if (signal.aborted) return null;
@@ -1456,6 +1547,9 @@ export function useIfcViewer(file: File) {
       abort.abort();
       apiRef.current = null;
       setExplain(EXPLAIN_OFF);
+      setElec(ELEC_DEFAULT);
+      setElecData(null);
+      setElecAny(false);
       cancelAnimationFrame(frame);
       clearInterval(creep);
       clearInterval(clock);
@@ -1490,6 +1584,10 @@ export function useIfcViewer(file: File) {
     section,
     history,
     explain,
+    elec,
+    elecAny,
+    elecData,
+    updateElec,
     updateSection,
     ...sunUi,
   };

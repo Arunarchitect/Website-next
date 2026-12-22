@@ -67,6 +67,7 @@ export function createMeasure(
 
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4";
+  svg.dataset.photo = ""; // part of saved pictures
 
   const bar = document.createElement("div");
   bar.className = "ifc-glass ifc-mbar";

@@ -5,6 +5,7 @@ import type { PointerEvent as RPointerEvent } from "react";
 import { useIfcViewer } from "./useIfcViewer";
 import SunPanel from "./SunPanel";
 import StatsPanel from "./StatsPanel";
+import { ELEC_KINDS } from "./electrical";
 import type { Api } from "./ifc-utils";
 import {
   BOX_AXES,
@@ -330,6 +331,20 @@ export default function IfcViewer({
               <span className="g">▦</span>
               <span className="t">Stats</span>
             </button>
+            {v.elecAny && (
+              <button
+                className={`ifc-round ifc-glass ${panel === "electrical" || v.elec.on ? "on" : ""}`}
+                onClick={() => {
+                  if (panel !== "electrical" && !v.elec.on)
+                    v.updateElec({ on: true });
+                  v.togglePanel("electrical");
+                }}
+                aria-label="Electrical labels"
+              >
+                <span className="g">⚡</span>
+                <span className="t">Electrical</span>
+              </button>
+            )}
             {v.drawingList.length > 0 && (
               <button
                 className={`ifc-round ifc-glass ${panel === "drawings" ? "on" : ""}`}
@@ -585,6 +600,118 @@ export default function IfcViewer({
                 >
                   ✕
                 </button>
+              </div>
+            </div>
+          )}
+
+          {/* Electrical labels (no backdrop, so you can walk with the panel open) */}
+          {panel === "electrical" && (
+            <div className="ifc-secbar ifc-glass">
+              <div className="ifc-sec-head">
+                <span>Electrical labels</span>
+                <div className="ifc-sec-head-r">
+                  <button
+                    className="ifc-sec-toggle"
+                    role="switch"
+                    aria-checked={v.elec.on}
+                    aria-label="Electrical labels on or off"
+                    onClick={() => v.updateElec({ on: !v.elec.on })}
+                  >
+                    <span className={`ifc-switch ${v.elec.on ? "on" : ""}`}>
+                      <i />
+                    </span>
+                  </button>
+                  <button
+                    className="ifc-act ifc-x"
+                    aria-label="Close"
+                    onClick={() => v.setPanel(null)}
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+              <div>
+                {ELEC_KINDS.map(({ id, label }) => (
+                  <button
+                    key={id}
+                    className="ifc-row"
+                    role="switch"
+                    aria-checked={v.elec.kinds[id]}
+                    onClick={() =>
+                      v.updateElec({
+                        kinds: { ...v.elec.kinds, [id]: !v.elec.kinds[id] },
+                      })
+                    }
+                  >
+                    <span>
+                      {label}
+                      {v.elecData && (
+                        <small>{v.elecData.counts[id]} in this model</small>
+                      )}
+                    </span>
+                    <span className={`ifc-switch ${v.elec.kinds[id] ? "on" : ""}`}>
+                      <i />
+                    </span>
+                  </button>
+                ))}
+                <button
+                  className="ifc-row"
+                  role="switch"
+                  aria-checked={v.elec.comments}
+                  onClick={() => v.updateElec({ comments: !v.elec.comments })}
+                >
+                  <span>Comments</span>
+                  <span className={`ifc-switch ${v.elec.comments ? "on" : ""}`}>
+                    <i />
+                  </span>
+                </button>
+                <button
+                  className="ifc-row"
+                  role="switch"
+                  aria-checked={v.elec.sides}
+                  onClick={() => v.updateElec({ sides: !v.elec.sides })}
+                >
+                  <span>
+                    Side distances
+                    <small>Along the wall; from the walls for ceiling lights and fans</small>
+                  </span>
+                  <span className={`ifc-switch ${v.elec.sides ? "on" : ""}`}>
+                    <i />
+                  </span>
+                </button>
+              </div>
+              <div className="ifc-sec-row">
+                <span className="ifc-sec-label">Height to</span>
+                {(["centre", "bottom"] as const).map((f) => (
+                  <button
+                    key={f}
+                    className={`ifc-act ${v.elec.from === f ? "on" : ""}`}
+                    aria-pressed={v.elec.from === f}
+                    onClick={() => v.updateElec({ from: f })}
+                  >
+                    {f === "centre" ? "Centre" : "Bottom"}
+                  </button>
+                ))}
+              </div>
+              {/* The level every height is measured from */}
+              {v.elecData && v.elecData.floors.length > 0 && (
+                <div>
+                  <div className="ifc-gtitle">Finished floor level (FFL)</div>
+                  {v.elecData.floors.map((f) => (
+                    <div className="ifc-prop-row" key={f.id}>
+                      <span>{f.name}</span>
+                      <span>
+                        {f.finish.toFixed(3)} m
+                        {Math.abs(f.finish - f.storey) > 0.001 &&
+                          ` (storey says ${f.storey.toFixed(3)})`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="ifc-meta">
+                Heights are in mm. Only fixtures you can see are labelled: walk
+                inside, or cut the model with Section.
               </div>
             </div>
           )}

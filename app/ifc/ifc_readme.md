@@ -24,6 +24,10 @@ Browser-based IFC viewer for Bonsai models, built with Next.js and [ifc-lite](ht
 | `sun.ts`, `useSun.ts`, `SunPanel.tsx` | Sun position, lighting, site location and north; state; panel |
 | `voice.ts` | Reads labels aloud with the browser's speech; picks a female English voice |
 | `labels.ts` | Label text: type name, class, size, material, description |
+| `electrical.ts` | Electrical labels: tag, comment and height above finished floor |
+| `sides.ts` | Distances along the wall from a board to the next object or the end of the wall |
+| `placing.ts` | Keeps label cards beside their object; used by Explain, Identify and electrical labels |
+| `overlay.ts` | Draws the on-screen labels and measurements into saved photos |
 | `motion.ts` | Tilt the phone to look around |
 | `arwalk.ts` | Real-scale walking with WebXR |
 | `capture.ts` | Focal length framing and PNG export |
@@ -46,6 +50,7 @@ Each frame, in `draw()`: `ar.update()`, `motion.update()` (skipped during AR), m
 | Measure | Snaps to vertex, edge, face. Free, X, Y, Z, XY, XZ, YZ. Metric or ft-in. |
 | Walk physics | Eye 1.6 m, steps up to 0.3 m. Each jump click adds about 0.9 m, also in the air. Gaps from about 1 m high are entered tucked. Doors are passable. |
 | Explain, Identify | Walk and Fly only. Objects within 12 m. Moving closes Explain. Speaker button reads aloud; the choice is remembered. |
+| Electrical labels | Switches, sockets, lights, fans. Other appliances are left out, as their socket is labelled. Text from `Tag` and the `Comments` property of any `*Elec*` property set, else `Description`. Modules within 9 cm share one card. Heights run from the floor finish (`IfcCovering` FLOORING within 15 cm of the storey level), else from the storey level. Side distances run to the nearest object, cross wall, or the end of the wall; curtains are ignored and doors count as openings. Ceiling lights and fans show the distance from the nearest wall in both directions instead of a height. |
 | Tilt look | Drag sideways to re-align |
 | Real walk | Drag to rotate, joystick to slide the model onto the site. No gravity or collision. |
 | Photo | 14–85 mm lenses, six ratios, portrait/landscape, Level, 2400 px long side |
@@ -65,9 +70,10 @@ IFC is Z-up, the renderer is Y-up: IFC `(x, y, z)` is renderer `(x, z, -y)`. Dis
 | `ifc-utils.ts` | `SPEEDS`, `LOOK_SENS`, `PINCH_GAIN`, `DRAWING_FLIP`, `DEBUG` (set `false` in production) |
 | `walk.ts` | `WALK_SPEED`, `STEP_HEIGHT`, `AIR_CONTROL`, `THROUGH_REACH`, `THROUGH_MAX`, `CLIMB`, `DIVE_SPEED` |
 | `explain.ts` | `MAX_LABELS`, `MAX_PER_KIND`, `REACH`, `STEP_MS` |
+| `electrical.ts` | `MAX_CARDS`, `BOARD_GAP`, `FINISH_REACH`, `SEE_GAP`, `KIND_OF` |
 | `voice.ts` | `PREFER_ONLINE`, `RATE`, `PITCH` |
 | `arwalk.ts` | `EYE` (keep equal to `walk.ts`), `NUDGE` |
-| `capture.ts` | `LENSES`, `ASPECTS`, `LONG_SIDE` |
+| `capture.ts` | `LENSES`, `ASPECTS`, `LONG_SIDE`, `LABEL_SIDE` (label size in photos) |
 | `useIfcViewer.ts` | `passable` list, default layers and speed |
 
 ## Testing on a phone
@@ -84,7 +90,7 @@ Open the printed address plus the viewer route. If the page doesn't respond, add
 - Measurements aren't saved and show through walls. X and Y follow world axes.
 - Walk has no head collision. Large models may stutter, as collision rays run on the CPU.
 - Real walk drifts over distance and shows no camera picture.
-- Saved photos exclude overlays but include the selection highlight.
+- Saved photos include the selection highlight. Labels and measurements are included unless the Labels button is off.
 - The whole IFC is held in memory and read again for drawing cameras.
 
 ## Backend plan (not built)
