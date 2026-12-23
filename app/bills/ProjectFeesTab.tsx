@@ -20,6 +20,7 @@ import {
 } from "./ui";
 
 import CompareMethods from "./CompareMethods";
+import LumpsumBills from "./LumpsumBills";
 import ProjectProgress from "@/components/project/ProjectProgress";
 import ProjectQuantities, {
   QUANTITIES_CHANGED,
@@ -728,6 +729,16 @@ export default function ProjectFeesTab({
               </div>
             </Card>
           </>
+        )}
+
+        {projectId && calc !== undefined && (
+          <LumpsumBills
+            projectId={Number(projectId)}
+            insts={calc && calc.status !== "draft" ? insts : []}
+            templates={billTpls.filter((t) => t.is_active !== false)}
+            cur={calc?.currency ?? "INR"}
+            onChanged={load}
+          />
         )}
       </div>
     </Busy>

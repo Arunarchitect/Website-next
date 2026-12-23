@@ -23,6 +23,20 @@ export default function TemplatesTab({ orgId }: { orgId: number }) {
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [replaceFor, setReplaceFor] = useState<api.BillTemplate | null>(null);
+  const [renaming, setRenaming] = useState<number | null>(null);
+  const [newName, setNewName] = useState("");
+
+  async function rename(t: api.BillTemplate) {
+    const name = newName.trim();
+    if (!name || name === t.name) { setRenaming(null); return; }
+    await act(async () => {
+      await api.call<api.BillTemplate>(`/api/feecalc/bill-templates/${t.id}/`, {
+        method: "PATCH", body: JSON.stringify({ name }),
+      });
+      setRenaming(null);
+      setOk(`Renamed to "${name}". Bills already made keep their PDFs.`);
+    }, "Renaming…");
+  }
   const replaceInput = useRef<HTMLInputElement>(null);
 
   function pickReplacement(t: api.BillTemplate) {
@@ -101,7 +115,25 @@ export default function TemplatesTab({ orgId }: { orgId: number }) {
           {!loading && items.map((t) => (
             <div key={t.id} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", borderTop: `1px solid ${C.border}`, padding: "9px 0" }}>
               <span style={{ flex: 1, fontSize: 13.5, fontWeight: 600, color: C.t1 }}>
-                {t.name}
+                {renaming === t.id ? (
+                  <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                    <input aria-label="Template name" name="name" autoFocus maxLength={120} value={newName}
+                      onChange={(e) => setNewName(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") rename(t); if (e.key === "Escape") setRenaming(null); }}
+                      style={{ ...input, width: 220, padding: "4px 8px", fontSize: 13 }} />
+                    <Btn kind="primary" disabled={!!busy || !newName.trim()} onClick={() => rename(t)}>Save</Btn>
+                    <Btn disabled={!!busy} onClick={() => setRenaming(null)}>Cancel</Btn>
+                  </span>
+                ) : (
+                  <>
+                    {t.name}
+                    <button type="button" title="Rename template" disabled={!!busy}
+                      onClick={() => { setNewName(t.name); setRenaming(t.id); }}
+                      style={{ marginLeft: 6, fontSize: 11.5, fontWeight: 400, color: C.teal, background: "none", border: "none", textDecoration: "underline", cursor: "pointer", padding: 0 }}>
+                      rename
+                    </button>
+                  </>
+                )}
                 <span style={{ marginLeft: 8, fontSize: 12, fontWeight: 400, color: C.t4 }}>
                   {t.is_active ? "Active" : "Inactive"}
                 </span>
@@ -114,6 +146,21 @@ export default function TemplatesTab({ orgId }: { orgId: number }) {
                 {t.has_signature_box && (
                   <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, color: C.green, background: C.greenBg, borderRadius: 5, padding: "2px 7px" }}>
                     signature box ✓
+                  </span>
+                )}
+                {t.has_seal_box && (
+                  <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: C.green, background: C.greenBg, borderRadius: 5, padding: "2px 7px" }}>
+                    seal box ✓
+                  </span>
+                )}
+                {t.has_items_box && (
+                  <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: C.green, background: C.greenBg, borderRadius: 5, padding: "2px 7px" }}>
+                    items box ✓
+                  </span>
+                )}
+                {t.has_note_box && (
+                  <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: C.green, background: C.greenBg, borderRadius: 5, padding: "2px 7px" }}>
+                    note box ✓
                   </span>
                 )}
               </span>
@@ -148,6 +195,16 @@ export default function TemplatesTab({ orgId }: { orgId: number }) {
             signature line) and set its id to <code>signature</code> — in Inkscape: Object → Object Properties → ID.
             When a bill is signed, the signer&apos;s SVG/PNG is fitted into that box; unsigned bills don&apos;t show it.
             Preview PDF shows the box so you can check its position.
+          </div>
+          <div style={{ fontSize: 12.5, color: C.t3, marginTop: 8, background: C.surface, border: `1px solid ${C.border}`, borderRadius: 8, padding: "9px 12px" }}>
+            <strong style={{ color: C.t1 }}>Seal box (optional):</strong> another rectangle with id <code>seal</code> — the signer can
+            pick one of their seals for it when signing. Unsigned bills, or bills signed without a seal, don&apos;t show it.
+          </div>
+          <div style={{ fontSize: 12.5, color: C.t3, marginTop: 8, background: C.surface, border: `1px solid ${C.border}`, borderRadius: 8, padding: "9px 12px" }}>
+            <strong style={{ color: C.t1 }}>Items box (optional):</strong> a rectangle with id <code>items</code> over the particulars
+            area. Lump-sum bills list their items in it, one row each (&quot;1. Description&quot; on the left, amount on the right);
+            stage bills show one row with the stage and amount. Set the box&apos;s <code>font-size</code> attribute to change the
+            text size (default 3.3). Use it instead of the {"{{stage_name}}"} / {"{{amount}}"} line in the particulars.
           </div>
         </Card>
       </div>

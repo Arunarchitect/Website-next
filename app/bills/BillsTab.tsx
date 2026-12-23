@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import * as api from "./billsApi";
 import { C } from "../feecalc/feeCalcTypes";
 import BillPreview from "./BillPreview";
+import SignPicker from "./SignPicker";
 import { Btn, Card, Field, Msg, StatusPill, errText, input, money } from "./ui";
 
 // today's date in the user's local timezone, as YYYY-MM-DD (toISOString would give the UTC date)
@@ -59,6 +60,7 @@ function SignatureLine({ bill, onChanged }: { bill: api.Bill; onChanged: () => v
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
+  const [signing, setSigning] = useState(false);
   const [people, setPeople] = useState<api.Signatory[] | null>(null);
 
   if (bill.status === "cancelled" || bill.source === "uploaded") return null;
@@ -77,20 +79,19 @@ function SignatureLine({ bill, onChanged }: { bill: api.Bill; onChanged: () => v
   }
 
   const when = bill.signed_at ? new Date(bill.signed_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "";
-  const num = bill.bill_number ?? `Bill ${bill.id}`;
 
   return (
     <div style={{ marginTop: 6 }}>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12.5 }}>
         {bill.is_signed ? (
-          <span style={{ color: C.green, fontWeight: 600 }}>✓ Signed by {bill.signer_name} · {when}</span>
+          <span style={{ color: C.green, fontWeight: 600 }}>✓ Signed by {bill.signer_name}{bill.has_seal ? " (with seal)" : ""} · {when}</span>
         ) : bill.signatory ? (
           <span style={{ color: C.amber }}>Awaiting signature — {bill.signatory_name}</span>
         ) : (
           <span style={{ color: C.t4 }}>No signatory</span>
         )}
         {bill.can_sign && (
-          <Btn kind="primary" disabled={busy} onClick={() => run(() => api.signBill(bill.id), `Sign ${num} with your signature?`)}>Sign</Btn>
+          <Btn kind="primary" disabled={busy} onClick={() => setSigning((v) => !v)}>{signing ? "Close" : "Sign…"}</Btn>
         )}
         {bill.can_unsign && (
           <Btn disabled={busy} onClick={() => run(() => api.unsignBill(bill.id), "Remove the signature from this draft?")}>Remove signature</Btn>
@@ -99,6 +100,9 @@ function SignatureLine({ bill, onChanged }: { bill: api.Bill; onChanged: () => v
           <Btn disabled={busy} onClick={openPicker}>{picking ? "Close" : bill.signatory ? "Change signatory" : "Set signatory"}</Btn>
         )}
       </div>
+      {signing && bill.can_sign && (
+        <SignPicker bill={bill} onCancel={() => setSigning(false)} onSigned={() => { setSigning(false); onChanged(); }} />
+      )}
       {picking && (
         <div style={{ display: "flex", gap: 8, marginTop: 6, alignItems: "flex-end", flexWrap: "wrap" }}>
           <Field label="Who signs this bill" htmlFor={`sig-pick-${bill.id}`}>
@@ -119,7 +123,66 @@ function SignatureLine({ bill, onChanged }: { bill: api.Bill; onChanged: () => v
   );
 }
 
-function BillRow({ bill, cur, onChanged }: { bill: api.Bill; cur: string; onChanged: () => void }) {
+// the note printed on the bill: own text, or automatic (how it relates to the fee)
+function NoteLine({ bill, onChanged }: { bill: api.Bill; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(bill.print_note ?? "");
+  const [auto, setAuto] = useState(bill.auto_note ?? true);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const editable = bill.can_manage && bill.status !== "cancelled";
+  const note = bill.note_text ?? "";
+  if (!note && !editable) return null;
+
+  async function save() {
+    setBusy(true); setErr(null);
+    try { await api.setBillNote(bill.id, { print_note: text, auto_note: auto }); setOpen(false); onChanged(); }
+    catch (e) { setErr(errText(e)); } finally { setBusy(false); }
+  }
+  const link = { fontSize: 11.5, color: C.teal, background: "none", border: "none", textDecoration: "underline", cursor: "pointer", padding: 0 } as const;
+
+  return (
+    <div style={{ fontSize: 12.5, color: C.t3, marginTop: 4 }}>
+      {!open && (
+        <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
+          <span style={{ fontStyle: "italic", flex: 1 }}>
+            {note || <span style={{ color: C.t4 }}>No note printed.</span>}
+            {note && !(bill.print_note ?? "").trim() && <span style={{ marginLeft: 6, fontSize: 10.5, fontStyle: "normal", color: C.t4 }}>(automatic)</span>}
+          </span>
+          {editable && (
+            <button type="button" style={link} onClick={() => { setText(bill.print_note ?? ""); setAuto(bill.auto_note ?? true); setOpen(true); }}>
+              edit note
+            </button>
+          )}
+        </div>
+      )}
+      {open && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, background: C.surface, border: `1px solid ${C.border}`, borderRadius: 8, padding: 10 }}>
+          <label htmlFor={`note-${bill.id}`} style={{ fontSize: 12, color: C.t2, fontWeight: 600 }}>Note printed on the bill</label>
+          <textarea id={`note-${bill.id}`} name="print_note" rows={3} maxLength={2000} value={text}
+            placeholder={auto ? "Leave empty for the automatic note (e.g. “will be adjusted against Stage 2”)" : "Leave empty for no note"}
+            onChange={(e) => setText(e.target.value)} style={{ ...input, fontSize: 13, resize: "vertical" }} />
+          <label style={{ fontSize: 12.5 }}>
+            <input type="checkbox" name="auto_note" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> When empty, print the automatic note
+          </label>
+          {bill.template_has_note_box === false && (
+            <span style={{ fontSize: 12, color: C.amber }}>
+              This bill&apos;s template has no note box (id=&quot;note&quot;) or {"{{bill_note}}"} — the note won&apos;t show on the PDF.
+            </span>
+          )}
+          {bill.is_signed && <span style={{ fontSize: 12, color: C.t4 }}>The PDF is re-rendered with the new note; the signature stays.</span>}
+          {err && <Msg>{err}</Msg>}
+          <div style={{ display: "flex", gap: 8 }}>
+            <Btn kind="primary" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save note"}</Btn>
+            <Btn disabled={busy} onClick={() => setOpen(false)}>Cancel</Btn>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function BillRow({ bill, cur, onChanged }: { bill: api.Bill; cur: string; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
@@ -129,10 +192,19 @@ function BillRow({ bill, cur, onChanged }: { bill: api.Bill; cur: string; onChan
   const [preview, setPreview] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [newNum, setNewNum] = useState("");
+  const [tplOpen, setTplOpen] = useState(false);
+  const [tpls, setTpls] = useState<api.BillTemplate[] | null>(null);
+  const [tplPick, setTplPick] = useState("");
   const num = bill.bill_number ?? bill.number ?? `Bill ${bill.id}`;
   const canRename = bill.status === "draft" && !bill.is_signed;
   // changes whenever the PDF may have changed, so an open preview reloads
-  const pdfVersion = `${bill.status}|${bill.signed_at ?? ""}|${bill.amount}|${bill.bill_number}`;
+  const pdfVersion = `${bill.status}|${bill.signed_at ?? ""}|${bill.amount}|${bill.bill_number}|${bill.note_text ?? ""}|${bill.template ?? ""}`;
+  function openTemplates() {
+    setTplPick(bill.template ? String(bill.template) : "");
+    setTplOpen(true);
+    if (!tpls && bill.organisation)
+      api.fetchTemplates(bill.organisation).then((l) => setTpls(l.filter((t) => t.is_active !== false))).catch((e) => setErr(errText(e)));
+  }
 
   async function run(fn: () => Promise<unknown>, confirmMsg?: string) {
     if (confirmMsg && !window.confirm(confirmMsg)) return;
@@ -192,6 +264,69 @@ function BillRow({ bill, cur, onChanged }: { bill: api.Bill; cur: string; onChan
         <Btn kind="danger" disabled={busy} onClick={() => run(() => api.deleteBill(bill.id), "Delete this bill and its PDF?")}>Delete</Btn>
       </div>
 
+      {bill.kind === "lumpsum" && (
+        <div style={{ fontSize: 12.5, color: C.t3, marginTop: 4 }}>
+          <span style={{ fontWeight: 700, color: C.t2 }}>{bill.title || "Lump-sum"}</span>
+          {bill.adjusts_fee ? (
+            <span style={{ marginLeft: 8, fontSize: 11.5 }}>
+              <span style={{ color: C.teal, fontWeight: 700 }}>{money(bill.fee_amount, cur)} in fee</span>
+              {Number(bill.extra_amount) > 0 && <> · <span style={{ color: C.indigo, fontWeight: 700 }}>{money(bill.extra_amount, cur)} extra</span></>}
+            </span>
+          ) : (
+            <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, borderRadius: 5, padding: "1px 7px", color: C.indigo, background: C.indigoBg }}>
+              extra — over and above the fee
+            </span>
+          )}
+          {(bill.items ?? []).map((it, i) => (
+            <div key={it.id ?? i} style={{ display: "flex", gap: 10, paddingLeft: 4 }}>
+              <span style={{ flex: 1 }}>
+                {i + 1}. {it.description}{Number(it.quantity) !== 1 || it.unit ? ` (${Number(it.quantity)}${it.unit ? " " + it.unit : ""} × ${money(it.rate, cur)})` : ""}
+                {bill.adjusts_fee && (
+                  <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 700, color: it.adjust_fee ? C.teal : C.indigo }}>
+                    {it.adjust_fee ? "in fee" : "extra"}
+                  </span>
+                )}
+              </span>
+              <span>{money(it.amount, cur)}</span>
+            </div>
+          ))}
+          {Number(bill.discount_percentage) > 0 && (
+            <div style={{ display: "flex", gap: 10, paddingLeft: 4, color: C.red }}>
+              <span style={{ flex: 1 }}>Less: discount ({Number(bill.discount_percentage)}%)</span>
+              <span>− {money(bill.discount_amount, cur)}</span>
+            </div>
+          )}
+        </div>
+      )}
+      {bill.can_manage && bill.source === "generated" && bill.status !== "cancelled" && (
+        <div style={{ fontSize: 12.5, color: C.t3, marginTop: 4, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          {!tplOpen ? (
+            <>
+              <span>Template: <strong style={{ color: C.t2 }}>{bill.template_name || "—"}</strong></span>
+              <button type="button" onClick={openTemplates}
+                style={{ fontSize: 11.5, color: C.teal, background: "none", border: "none", textDecoration: "underline", cursor: "pointer", padding: 0 }}>
+                change template
+              </button>
+            </>
+          ) : (
+            <>
+              <label htmlFor={`tpl-${bill.id}`}>Template</label>
+              <select id={`tpl-${bill.id}`} name="template" value={tplPick} onChange={(e) => setTplPick(e.target.value)}
+                style={{ ...input, width: 260, padding: "4px 8px", fontSize: 13 }}>
+                {!tpls && <option value={tplPick}>Loading…</option>}
+                {(tpls ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+              <Btn kind="primary" disabled={busy || !tplPick || Number(tplPick) === bill.template}
+                onClick={() => run(async () => { await api.regenerateBill(bill.id, Number(tplPick)); setTplOpen(false); })}>
+                Use this template
+              </Btn>
+              <Btn disabled={busy} onClick={() => setTplOpen(false)}>Cancel</Btn>
+              {bill.is_signed && <span style={{ color: C.t4 }}>The signature stays; the new template needs a signature box.</span>}
+            </>
+          )}
+        </div>
+      )}
+      <NoteLine bill={bill} onChanged={onChanged} />
       <SignatureLine bill={bill} onChanged={onChanged} />
       {preview && <BillPreview billId={bill.id} version={pdfVersion} />}
 

@@ -7,18 +7,15 @@ import { C } from "../../feecalc/feeCalcTypes";
 import * as api from "../billsApi";
 import BillPreview from "../BillPreview";
 import SignatureCard from "../SignatureCard";
+import SignPicker from "../SignPicker";
 import { Btn, Card, ListSkeleton, Msg, StatusPill, errText, money } from "../ui";
 
 function ToSignRow({ bill, hasSignature, onDone }: { bill: api.Bill; hasSignature: boolean; onDone: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
+  const [signing, setSigning] = useState(false);
+  const busy = false;
+  const err: string | null = null;
   const num = bill.bill_number ?? `Bill ${bill.id}`;
-
-  async function run(fn: () => Promise<unknown>, after = false) {
-    setBusy(true); setErr(null);
-    try { await fn(); if (after) onDone(); } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
-  }
 
   return (
     <div style={{ borderTop: `1px solid ${C.border}`, padding: "10px 0" }}>
@@ -32,13 +29,12 @@ function ToSignRow({ bill, hasSignature, onDone }: { bill: api.Bill; hasSignatur
         <span style={{ flex: 1 }} />
         <Btn disabled={busy} onClick={() => setPreview((v) => !v)}>{preview ? "Hide preview" : "Preview"}</Btn>
         <Btn kind="primary" disabled={busy || !hasSignature}
-          title={hasSignature ? undefined : "Upload your signature first"}
-          onClick={() => {
-            if (window.confirm(`Sign ${num} for ${money(bill.amount, bill.currency ?? "INR")}?`)) run(() => api.signBill(bill.id), true);
-          }}>
-          {busy ? "Signing…" : "Sign"}
+          title={hasSignature ? undefined : "Add a signature first"}
+          onClick={() => setSigning((v) => !v)}>
+          {signing ? "Close" : `Sign ${money(bill.amount, bill.currency ?? "INR")}…`}
         </Btn>
       </div>
+      {signing && <SignPicker bill={bill} onCancel={() => setSigning(false)} onSigned={() => { setSigning(false); onDone(); }} />}
       {preview && <BillPreview billId={bill.id} version={bill.status} />}
       {err && <div style={{ marginTop: 8 }}><Msg>{err}</Msg></div>}
     </div>
@@ -83,7 +79,7 @@ export default function SignPage() {
           <Link href="/bills" style={{ fontSize: 13, color: C.t3 }}>← Billing</Link>
         </div>
 
-        <SignatureCard onChange={(s) => setHasSig(s.has_signature)} />
+        <SignatureCard onChange={(l) => setHasSig(l.some((s) => s.role === "signature"))} />
 
         <Card title="Waiting for your signature" right={<Btn onClick={() => { setLoading(true); load(); }}>Refresh</Btn>}>
           {loading && <ListSkeleton rows={2} />}

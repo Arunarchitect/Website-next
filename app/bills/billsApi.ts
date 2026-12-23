@@ -142,7 +142,7 @@ export interface Bill {
   id: number;
   number?: string;
   bill_number?: string;
-  instalment: number;
+  instalment: number | null;
   amount: string | number;
   status: string; // draft | issued | cancelled
   payment_status?: string; // unpaid | partial | paid
@@ -153,6 +153,8 @@ export interface Bill {
   currency?: string;
   payments?: BillPayment[];
   organisation?: number;
+  template?: number | null;
+  template_name?: string | null;
   source?: string; // generated | uploaded
   project_name?: string;
   stage_name?: string;
@@ -166,6 +168,25 @@ export interface Bill {
   can_sign?: boolean;
   can_unsign?: boolean;
   can_manage?: boolean;
+  kind?: "stage" | "lumpsum";
+  title?: string;
+  items?: BillItem[];
+  /** true = counts toward a fee stage; false = extra, over and above the fee */
+  adjusts_fee?: boolean;
+  has_seal?: boolean;
+  template_has_seal_box?: boolean;
+  /** part counted toward the fee stage / part over and above the fee */
+  fee_amount?: string | number;
+  extra_amount?: string | number;
+  /** lump-sum: items' total before discount, discount %, discount amount */
+  gross_amount?: string | number;
+  discount_percentage?: string | number;
+  discount_amount?: string | number;
+  /** printed note (template's id="note" box): own text, or auto when empty + auto_note */
+  print_note?: string;
+  auto_note?: boolean;
+  note_text?: string;
+  template_has_note_box?: boolean;
 }
 export interface Signatory {
   id: number;
@@ -173,18 +194,36 @@ export interface Signatory {
   email: string;
   has_signature: boolean;
 }
-export interface MySignature {
-  has_signature: boolean;
-  kind: "svg" | "png" | null;
-  data_uri: string | null;
-  has_transparency: boolean | null;
-  updated_at: string | null;
+/** one of my signatures or seals */
+export interface SignatureAsset {
+  id: number;
+  name: string;
+  role: "signature" | "seal";
+  kind: "svg" | "png";
+  data_uri: string;
+  has_transparency: boolean;
+  is_default: boolean;
+  updated_at: string;
+}
+export interface BillItem {
+  id?: number;
+  order?: number;
+  description: string;
+  quantity: string | number;
+  unit: string;
+  rate: string | number;
+  amount?: string | number;
+  /** counts toward the bill's fee stage (else extra) */
+  adjust_fee?: boolean;
 }
 export interface BillTemplate {
   id: number;
   name: string;
   is_active?: boolean;
   has_signature_box?: boolean;
+  has_seal_box?: boolean;
+  has_items_box?: boolean;
+  has_note_box?: boolean;
 }
 export interface Member {
   id: number;
@@ -276,16 +315,22 @@ export const renameBill = (id: number, bill_number: string) =>
     method: "PATCH",
     body: JSON.stringify({ bill_number }),
   });
-export const regenerateBill = (id: number) =>
-  call<Bill>(`/api/feecalc/bills/${id}/regenerate/`, { method: "POST" });
+/** re-render the PDF; pass a template id to switch the bill to another template */
+export const regenerateBill = (id: number, template?: number) =>
+  call<Bill>(`/api/feecalc/bills/${id}/regenerate/`, {
+    method: "POST", body: JSON.stringify(template ? { template } : {}),
+  });
 /** object URL of the bill PDF for an inline preview — revoke it when done */
 export const billPdfUrl = async (id: number) =>
   URL.createObjectURL(await blob(`/api/feecalc/bills/${id}/download/?inline=1`));
 export const downloadBill = (id: number, name: string) =>
   openBlob(`/api/feecalc/bills/${id}/download/`, `${name}.pdf`);
 // ── Signatures ─────────────────────────────────────────────────────────────
-export const signBill = (id: number) =>
-  call<Bill>(`/api/feecalc/bills/${id}/sign/`, { method: "POST" });
+export const signBill = (id: number, pick?: { signature?: number | null; seal?: number | null }) =>
+  call<Bill>(`/api/feecalc/bills/${id}/sign/`, {
+    method: "POST",
+    body: JSON.stringify(pick ?? {}),
+  });
 export const unsignBill = (id: number) =>
   call<Bill>(`/api/feecalc/bills/${id}/unsign/`, { method: "POST" });
 export const setSignatory = (id: number, user: number | null) =>
@@ -308,18 +353,54 @@ export function fetchSignatories(orgId: number, fresh = false) {
   return signatoryCache.get(orgId)!;
 }
 
-export const fetchMySignature = () => call<MySignature>(`/api/signature/me/`);
-export const uploadMySignature = (file: File) => {
+type SigList = { signatures: SignatureAsset[] };
+export const fetchMySignatures = () =>
+  call<SigList>(`/api/signature/me/`).then((d) => d.signatures ?? []);
+export const addMySignature = (file: File, name: string, role: "signature" | "seal", isDefault = false) => {
   const fd = new FormData();
   fd.append("file", file);
-  return call<MySignature>(
-    `/api/signature/me/`,
-    { method: "PUT", body: fd },
-    false,
-  );
+  fd.append("name", name);
+  fd.append("role", role);
+  if (isDefault) fd.append("is_default", "true");
+  return call<SigList>(`/api/signature/me/`, { method: "POST", body: fd }, false).then((d) => d.signatures);
 };
-export const deleteMySignature = () =>
-  call<void>(`/api/signature/me/`, { method: "DELETE" });
+export const updateMySignature = (id: number, body: { name?: string; role?: "signature" | "seal"; is_default?: boolean }) =>
+  call<SigList>(`/api/signature/me/${id}/`, { method: "PATCH", body: JSON.stringify(body) }).then((d) => d.signatures);
+export const deleteMySignature = (id: number) =>
+  call<SigList>(`/api/signature/me/${id}/`, { method: "DELETE" }).then((d) => d.signatures);
+
+// ── Lump-sum (itemised) bills ──────────────────────────────────────────────
+export interface LumpsumBody {
+  project: number;
+  title: string;
+  /** quantity and rate optional: an amount alone is enough */
+  items: { description: string; quantity?: string; unit?: string; rate?: string; amount?: string; adjust_fee?: boolean }[];
+  /** fee stage (instalment) id to adjust against, or null = extra */
+  adjust_instalment: number | null;
+  discount_percentage?: string;
+  print_note?: string;
+  auto_note?: boolean;
+  template: number;
+  bill_number?: string;
+  bill_date?: string;
+  issue?: boolean;
+}
+export const createLumpsumBill = (body: LumpsumBody) =>
+  call<Bill>(`/api/feecalc/bills/`, { method: "POST", body: JSON.stringify({ kind: "lumpsum", ...body }) });
+export const updateLumpsumBill = (
+  id: number,
+  body: { title?: string; items?: LumpsumBody["items"]; adjust_instalment?: number | null; discount_percentage?: string },
+) => call<Bill>(`/api/feecalc/bills/${id}/lumpsum/`, { method: "PATCH", body: JSON.stringify(body) });
+/** change the note printed on a bill (any bill that isn't cancelled; keeps the signature) */
+export const setBillNote = (id: number, body: { print_note?: string; auto_note?: boolean }) =>
+  call<Bill>(`/api/feecalc/bills/${id}/note/`, { method: "POST", body: JSON.stringify(body) });
+/** move a lump-sum bill to another fee stage (or extra) — also after signing/issuing, until a payment exists */
+export const allocateLumpsumBill = (id: number, adjust_instalment: number | null, flags: Record<number, boolean>) =>
+  call<Bill>(`/api/feecalc/bills/${id}/allocate/`, { method: "POST", body: JSON.stringify({ adjust_instalment, flags }) });
+export const fetchProjectBills = (projectId: number, kind?: "stage" | "lumpsum") =>
+  call<Bill[] | { results: Bill[] }>(
+    `/api/feecalc/bills/?project=${projectId}${kind ? `&kind=${kind}` : ""}`,
+  ).then(list);
 
 export const fetchMyBills = () =>
   call<MyBill[] | { results: MyBill[] }>(`/api/feecalc/my-bills/`).then(list);
