@@ -280,10 +280,15 @@ export function BillRow({ bill, cur, onChanged }: { bill: api.Bill; cur: string;
           {(bill.items ?? []).map((it, i) => (
             <div key={it.id ?? i} style={{ display: "flex", gap: 10, paddingLeft: 4 }}>
               <span style={{ flex: 1 }}>
-                {i + 1}. {it.description}{Number(it.quantity) !== 1 || it.unit ? ` (${Number(it.quantity)}${it.unit ? " " + it.unit : ""} × ${money(it.rate, cur)})` : ""}
+                {i + 1}. {it.description.split("\n")[0]}{Number(it.quantity) !== 1 || it.unit ? ` (${Number(it.quantity)}${it.unit ? " " + it.unit : ""} × ${money(it.rate, cur)})` : ""}
                 {bill.adjusts_fee && (
                   <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 700, color: it.adjust_fee ? C.teal : C.indigo }}>
                     {it.adjust_fee ? "in fee" : "extra"}
+                  </span>
+                )}
+                {it.description.includes("\n") && (
+                  <span style={{ display: "block", fontSize: 11, color: C.t4, paddingLeft: 14 }}>
+                    {it.description.split("\n").slice(1).join(" ")}
                   </span>
                 )}
               </span>

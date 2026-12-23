@@ -12,8 +12,15 @@ import { BillRow } from "./BillsTab";
 import { amountInWords } from "./amountWords";
 import { Btn, Card, Field, ListSkeleton, Msg, errText, input, money } from "./ui";
 
-interface Row { description: string; quantity: string; unit: string; rate: string; amount: string; adjust: boolean }
-const blank = (adjust = false): Row => ({ description: "", quantity: "", unit: "", rate: "", amount: "", adjust });
+/** `note` is the small text printed under the item. It is stored as the 2nd line of the description. */
+interface Row { description: string; note: string; quantity: string; unit: string; rate: string; amount: string; adjust: boolean }
+const blank = (adjust = false): Row => ({ description: "", note: "", quantity: "", unit: "", rate: "", amount: "", adjust });
+const splitDesc = (d: string) => {
+  const [first, ...rest] = d.split(/\r?\n/);
+  return { description: first.trim(), note: rest.join(" ").trim() };
+};
+const joinDesc = (r: Row) => (r.note.trim() ? `${r.description.trim()}\n${r.note.trim()}` : r.description.trim());
+const DESC_MAX = 300; // item + note together
 const n = (v: string) => Number(String(v).replace(/[,₹\s]/g, ""));
 /** rate given → qty (default 1) × rate; else the amount typed */
 const amountOf = (r: Row) => (r.rate.trim() !== "" ? (n(r.quantity) || 1) * (n(r.rate) || 0) : n(r.amount) || 0);
@@ -26,6 +33,7 @@ export const toJson = (title: string, rows: Row[], withStage: boolean) =>
     title,
     items: rows.filter((r) => r.description.trim() || amountOf(r)).map((r) => ({
       description: r.description,
+      ...(r.note.trim() ? { note: r.note.trim() } : {}),
       ...(r.quantity.trim() ? { quantity: n(r.quantity) } : {}),
       ...(r.unit.trim() ? { unit: r.unit } : {}),
       ...(r.rate.trim() ? { rate: n(r.rate) } : { amount: n(r.amount) || 0 }),
@@ -48,16 +56,20 @@ export function fromJson(text: string): { title?: string; rows: Row[] } {
   if (!Array.isArray(items) || items.length === 0) throw new Error("No items found — expected \"items\": [ … ].");
   const rows = items.map((raw, i) => {
     const o = (raw ?? {}) as Record<string, unknown>;
-    const description = String(pick(o, ["description", "desc", "item", "name", "particulars", "title"]) ?? "").trim();
+    const parts = splitDesc(String(pick(o, ["description", "desc", "item", "name", "particulars", "title"]) ?? "").trim());
+    const description = parts.description;
+    const note = String(pick(o, ["note", "notes", "details", "detail", "sub", "small"]) ?? parts.note).replace(/\s+/g, " ").trim();
     if (!description) throw new Error(`Item ${i + 1} has no description.`);
     const s = (v: unknown) => (v === undefined ? "" : String(v).replace(/[,₹\s]/g, ""));
     const rate = s(pick(o, ["rate", "price", "unit_price", "unit_rate"]));
     const amount = s(pick(o, ["amount", "total", "value", "cost"]));
+    if (description.length + note.length + 1 > DESC_MAX) throw new Error(`Item ${i + 1}: description and note together can have up to ${DESC_MAX - 1} characters.`);
     if (!rate && !amount) throw new Error(`Item ${i + 1} ("${description}") needs a rate or an amount.`);
     if ((rate && isNaN(Number(rate))) || (amount && isNaN(Number(amount)))) throw new Error(`Item ${i + 1}: rate/amount must be numbers.`);
     const adj = pick(o, ["in_fee", "adjust_fee", "adjust", "include", "included", "deduct", "deducted"]);
     return {
       description,
+      note,
       quantity: s(pick(o, ["quantity", "qty", "count", "nos"])),
       unit: String(pick(o, ["unit", "uom", "units"]) ?? ""),
       rate,
@@ -74,13 +86,14 @@ const AI_PROMPT = `Convert my bill items below into JSON for a lump-sum bill, ex
 {
   "title": "Additional services",
   "items": [
-    { "description": "3D exterior views", "quantity": 4, "unit": "nos", "rate": 6250, "in_fee": false },
+    { "description": "3D exterior views", "note": "Front, side and night views", "quantity": 4, "unit": "nos", "rate": 6250, "in_fee": false },
     { "description": "Revised working drawings", "amount": 10000, "in_fee": true }
   ]
 }
 
 Rules:
 - One object per item. "description" is required.
+- "note" is optional: one short line of detail, printed in small letters under the item.
 - Use "quantity" + "rate" when the item is counted (e.g. 4 nos × 6250); otherwise just "amount".
 - "unit" is optional (nos, sqft, visits, days…).
 - Numbers only — no ₹ sign, no commas.
@@ -106,7 +119,7 @@ function LumpsumForm({ projectId, insts, templates, cur, edit, onDone, onCancel 
   const [rows, setRows] = useState<Row[]>(
     edit?.items?.length
       ? edit.items.map((i) => ({
-          description: i.description,
+          ...splitDesc(i.description),
           quantity: Number(i.quantity) !== 1 || i.unit ? String(Number(i.quantity)) : "",
           unit: i.unit ?? "",
           rate: Number(i.quantity) !== 1 || i.unit ? String(Number(i.rate)) : "",
@@ -171,7 +184,7 @@ function LumpsumForm({ projectId, insts, templates, cur, edit, onDone, onCancel 
     }
     if (!edit && !tpl) return setErr("Pick a bill template.");
     const items = rows.map((r) => ({
-      description: r.description.trim(),
+      description: joinDesc(r),
       ...(r.quantity.trim() ? { quantity: String(n(r.quantity)) } : {}),
       unit: r.unit.trim(),
       ...(r.rate.trim() ? { rate: String(n(r.rate)) } : { amount: String(n(r.amount)) }),
@@ -247,8 +260,11 @@ function LumpsumForm({ projectId, insts, templates, cur, edit, onDone, onCancel 
                     </td>
                   )}
                   <td style={{ padding: "3px 4px" }}>
-                    <input aria-label={`Item ${i + 1} description`} name="description" autoComplete="off" maxLength={300}
+                    <input aria-label={`Item ${i + 1} description`} name="description" autoComplete="off" maxLength={DESC_MAX - 1 - r.note.length}
                       placeholder="e.g. 3D exterior views" value={r.description} onChange={(e) => set(i, "description", e.target.value)} style={cell} />
+                    <input aria-label={`Item ${i + 1} small note`} name="note" autoComplete="off" maxLength={DESC_MAX - 1 - r.description.length}
+                      placeholder="Small note under the item (optional)" value={r.note} onChange={(e) => set(i, "note", e.target.value)}
+                      style={{ ...cell, marginTop: 3, padding: "4px 8px", fontSize: 11.5, color: C.t3 }} />
                   </td>
                   <td style={{ padding: "3px 4px" }}>
                     <input aria-label={`Item ${i + 1} quantity`} name="quantity" type="number" min="0" step="any" placeholder="1"
@@ -433,7 +449,7 @@ function AllocatePanel({ bill, insts, cur, onDone, onCancel }: {
           {items.map((i, k) => (
             <label key={i.id} style={{ display: "flex", gap: 8, alignItems: "center" }}>
               <input type="checkbox" checked={!!ticks[i.id!]} onChange={(e) => setTicks((t) => ({ ...t, [i.id!]: e.target.checked }))} />
-              <span style={{ flex: 1 }}>{k + 1}. {i.description}</span>
+              <span style={{ flex: 1 }}>{k + 1}. {splitDesc(i.description).description}</span>
               <span style={{ color: C.t3 }}>{money(i.amount, cur)}</span>
             </label>
           ))}
