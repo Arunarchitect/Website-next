@@ -12,6 +12,7 @@ export type Report = {
   created_at: string;
   updated_at: string;
   shared_with_clients: boolean;
+  guest_token?: string | null; // only sent to people who can manage the report
   // missing on an API older than these fields: treat as allowed, the server still checks
   can_edit?: boolean; // admin, manager, member or owner
   can_manage?: boolean; // admin, manager or owner: delete, share with clients
@@ -38,14 +39,14 @@ export function apiFetch(path: string, init: RequestInit = {}) {
   return fetch(`${BASE}/api/reports${path}`, { ...init, headers });
 }
 
-/** Render the saved report on the server and download it, named after its title. Throws on failure. */
-export async function downloadReport(id: number | string, title: string, fmt: ExportFormat) {
-  const res = await apiFetch(`/docs/${id}/export/?format=${fmt}`);
+/** Render the report at an API path (`/docs/3`) and download it, named after its title. Throws on failure. */
+export async function downloadReport(path: string, title: string, fmt: ExportFormat) {
+  const res = await apiFetch(`${path}/export/?format=${fmt}`);
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(String(err.error ?? res.status));
   }
-  const name = title.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim() || `report-${id}`;
+  const name = title.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim() || "report";
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");
   a.href = url;

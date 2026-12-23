@@ -1098,6 +1098,9 @@ button.rp-pill {
   gap: 10px 16px;
   margin-bottom: 16px;
 }
+.rp-reader-bar .rp-topbar-actions {
+  margin-left: auto; /* right side also on guest pages, which have no back link */
+}
 /* same green band as the cover of the exported PDF (THEME in reports/models.py) */
 .rp-cover {
   margin-bottom: 40px;
@@ -1339,4 +1342,40 @@ button.rp-pill {
   .rp-tools > * {
     flex-shrink: 0;
   }
+}
+
+/* guest link: only the report, without the site menu and footer of app/layout.tsx */
+body:has(.rp-guest) > nav,
+body:has(.rp-guest) > footer {
+  display: none;
+}
+
+/* share dialog */
+.rp-share + .rp-share {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--rp-line);
+}
+.rp-share h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.rp-share p {
+  margin: 0 0 12px;
+}
+.rp-share .rp-control {
+  width: 100%;
+  margin-bottom: 10px;
+}
+.rp-share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rp-share .rp-hint {
+  margin: 10px 0 0;
+}
+.rp-btn.rp-danger-text {
+  color: var(--rp-danger);
 }

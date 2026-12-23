@@ -9,6 +9,8 @@ import type { Box } from "./ifc-utils";
 
 // ---------- Tuning ----------
 const JOG = 0.3; // steps in the wall smaller than this (columns) do not make a wall of their own
+const FLEXIBLE = /strip|\bSL\b|cove|rope|neon/i; // LED strips; other long lights are fittings, such as track lights
+const STRAIGHT = 0.15; // metres; a long light no wider than this runs straight
 const ON_WALL = 0.3; // how far from the room's edge a point may be and still be on that wall
 const NEAR = 0.45; // furniture this close to a wall is in its picture
 const DEEPEST = 2.7; // ...unless it reaches further into the room than a bed
@@ -43,8 +45,9 @@ export type CeilingPoint = {
   item: Fixture;
   poly: P2[]; // outline in plan
   at: P2;
-  dx: number | null; // from the room's reference walls
-  dy: number | null;
+  xs: number[]; // where to measure to along the plan's two axes: the middle, or both ends of a long light
+  ys: number[];
+  beside: { d: number; wall: string } | null; // LED strip: the wall it runs along, to its centre line
   length: number;
   h: number; // underside
 };
@@ -607,8 +610,9 @@ export function readSheets({ model: m, data, boxOf, piecesOf, skip }: SheetSourc
           item: f,
           poly: plan(f.id),
           at: c,
-          dx: null,
-          dy: null,
+          xs: [],
+          ys: [],
+          beside: null,
           length: span,
           h: low,
         });
@@ -685,8 +689,26 @@ export function readSheets({ model: m, data, boxOf, piecesOf, skip }: SheetSourc
     ceiling.sort((p, q) => Number(p.kind === "strip") - Number(q.kind === "strip") || dot(q.at, ey) - dot(p.at, ey) || dot(p.at, ex) - dot(q.at, ex));
     ceiling.forEach((c, i) => {
       c.no = `C${i + 1}`;
-      c.dx = r.refX ? Math.abs(dot(c.at, ex) - r.refX.v) : null;
-      c.dy = r.refY ? Math.abs(dot(c.at, ey) - r.refY.v) : null;
+      const [x, y] = [ex, ey].map((e): Span => {
+        const v = c.poly.map((p) => dot(p, e));
+        return [Math.min(...v), Math.max(...v)];
+      });
+      const flexible = c.kind === "strip" && FLEXIBLE.test(`${c.item.tag} ${c.item.comment}`);
+      const [lx, ly] = [x[1] - x[0], y[1] - y[0]];
+      if (!flexible) {
+        // A fitting: its middle. A long straight one, such as a track light: its centre line and both ends.
+        const long = c.kind === "strip" && Math.min(lx, ly) < STRAIGHT;
+        c.xs = long && lx > ly ? x : [dot(c.at, ex)];
+        c.ys = long && ly > lx ? y : [dot(c.at, ey)];
+      } else if (Math.min(lx, ly) < STRAIGHT) {
+        for (const w of r.walls) {
+          if (w.open || Math.abs(dot(w.t, lx > ly ? ex : ey)) < 0.98) continue;
+          const s = c.poly.map((p) => dot(sub(p, w.a), w.t));
+          if (Math.min(w.length, Math.max(...s)) - Math.max(0, Math.min(...s)) < 0.5) continue; // not beside it
+          const d = Math.abs(dot(sub(c.at, w.a), w.n));
+          if (!c.beside || d < c.beside.d) c.beside = { d, wall: w.name };
+        }
+      }
     });
     r.ceiling = ceiling;
 
@@ -707,7 +729,7 @@ export function readSheets({ model: m, data, boxOf, piecesOf, skip }: SheetSourc
 
     const where = `${r.no} ${r.name}`;
     const mm = (v: number) => Math.round(v * 1000);
-    if (glazed.length && ceiling.some((c) => c.kind !== "strip"))
+    if (glazed.length && ceiling.some((c) => c.xs.length))
       checks.push({ room: r.id, text: `${where}: ceiling points are set out from the wall line of side ${glazed.join(" and ")}, which is mostly glass; the glass may stand back from it.` });
     const free = points.filter((p) => p.wall >= 0 && p.kind !== "equipment" && /no solid/.test(r.walls[p.wall].datum.label));
     if (free.length) checks.push({ room: r.id, text: `${where}: no solid corner to measure point ${free.map((p) => p.no).join(", ")} from.` });

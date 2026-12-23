@@ -272,6 +272,7 @@ function ReportsList() {
                 </span>
               </Link>
               {r.can_edit && r.shared_with_clients && <span className="rp-pill rp-pill-ok">Shared</span>}
+              {r.guest_token && <span className="rp-pill rp-pill-ok">Guest link</span>}
               <span className="rp-row-time" title={new Date(r.updated_at).toLocaleString()}>
                 {ago(r.updated_at)}
               </span>
@@ -396,4 +397,4 @@ function ReportsList() {
       )}
     </div>
   );
-}
+}

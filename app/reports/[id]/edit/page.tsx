@@ -534,7 +534,7 @@ function ReportEditor() {
     try {
       if (!(await flush()))
         return toast("Fix the save error before exporting.", "error");
-      await downloadReport(id, report?.title ?? "", fmt);
+      await downloadReport(`/docs/${id}`, report?.title ?? "", fmt);
       toast(`${fmt.toUpperCase()} downloaded`, "success");
     } catch (e) {
       toast(`Export failed: ${e instanceof Error ? e.message : e}`, "error");

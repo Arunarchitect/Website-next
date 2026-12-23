@@ -17,15 +17,17 @@ app/reports/
   page.tsx                  List + create (organisation / project dropdowns, filters, delete)
   api.ts                    apiFetch(), downloadReport(), Report type
   [id]/
-    page.tsx                Reader: what clients see (cover, contents, text, download)
+    page.tsx                Reader page for signed-in people
+    ReportReader.tsx        The finished report (cover, contents, text, download)
     readerMarkdown.ts       Turns Quarto-only syntax into plain Markdown for the reader
-    ShareDialog.tsx         Client access on / off
+    ShareDialog.tsx         Guest link and client access on / off
     edit/page.tsx           Editor page: outline, pictures, saving, export, AI assistant
     SectionCard.tsx         One section: visual editor, or Markdown with preview
     VisualEditor.tsx        Word-style editor (Milkdown); reads and writes Markdown
     EditorToolbar.tsx       Formatting buttons for the visual editor
     editorTypes.ts          Shared editor types; needsMarkdown()
     ReportJsonTool.tsx      JSON build / validate / apply logic and the Paste dialog
+  shared/[token]/page.tsx   Guest page: same reader, no account needed
 ```
 
 There is no shared API module. Each page defines the same small `api()` helper
@@ -48,10 +50,12 @@ NEXT_PUBLIC_HOST=http://localhost:8000
 `NEXT_PUBLIC_HOST` is the API base URL with no trailing slash. It is the only
 environment variable used.
 
-Routes: `/reports` (list), `/reports/<id>` (reader) and `/reports/<id>/edit` (editor).
+Routes: `/reports` (list), `/reports/<id>` (reader), `/reports/<id>/edit` (editor)
+and `/reports/shared/<token>` (guest link, no sign-in, hidden from search engines,
+shown without the site menu and footer). **Share → Revoke link** ends a guest link.
 
 Buttons follow the API: `can_edit` (owner, admin, manager, member) shows **Edit**;
-`can_manage` (owner, admin, manager) shows **Share with clients** and delete.
+`can_manage` (owner, admin, manager) shows **Share** and delete.
 Clients only get reports with `shared_with_clients` on. The server enforces all of it.
 
 ## 3. Auth and API helper

@@ -332,15 +332,18 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
       balloon(q.no, b.x + b.w / 2, b.y + b.h / 2, q.col);
     }
     // Setting out of the ceiling points.
-    const set = r.ceiling.filter((c) => c.kind !== "strip");
-    if (r.refX && set.length) {
-      const zero = x0 + (r.refX.v - lo[0]) * k;
-      running(set.map((c) => ({ at: to(c.at)[0], v: c.dx! })), zero, bounds.y + bounds.h + 8, bounds.y + bounds.h + 0.5);
+    const refX = r.refX;
+    const refY = r.refY;
+    const xs = refX ? r.ceiling.flatMap((c) => c.xs.map((v) => ({ at: x0 + (v - lo[0]) * k, v: Math.abs(v - refX.v) }))) : [];
+    const ys = refY ? r.ceiling.flatMap((c) => c.ys.map((v) => ({ at: y1 - (v - lo[1]) * k, v: Math.abs(v - refY.v) }))) : [];
+    if (refX && xs.length) {
+      const zero = x0 + (refX.v - lo[0]) * k;
+      running(xs, zero, bounds.y + bounds.h + 8, bounds.y + bounds.h + 0.5);
     }
-    if (r.refY && set.length) {
-      const zero = y1 - (r.refY.v - lo[1]) * k;
+    if (refY && ys.length) {
+      const zero = y1 - (refY.v - lo[1]) * k;
       const x = bounds.x - 8;
-      const list = set.map((c) => ({ at: to(c.at)[1], v: c.dy! })).sort((a, b) => a.at - b.at).filter((v, i, l) => !i || Math.abs(v.at - l[i - 1].at) > 0.12);
+      const list = ys.sort((a, b) => a.at - b.at).filter((v, i, l) => !i || Math.abs(v.at - l[i - 1].at) > 0.12);
       const y = list.map((v) => v.at);
       for (let n = 0; n < 60; n++)
         for (let i = 1; i < y.length; i++) {
@@ -604,11 +607,11 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
   // ---------- List of points ----------
   type Row = { kind: "head" | "row"; cells: string[]; lines: string[][]; h: number; color?: Rgb };
   const COLS = [9, 15, 21, 17]; // no, height, from, to edge; the rest is text
-  function rowsFor(r: Room): Row[] {
+  function rowsFor(r: Room, wide = LEFT): Row[] {
     const rows: Row[] = [];
     const add = (cells: string[], notes: string[], color: Rgb) => {
       font(6.3);
-      const text = notes.flatMap((t) => wrap(t, LEFT - COLS.reduce((a, b) => a + b, 0) - 3.5));
+      const text = notes.flatMap((t) => wrap(t, wide - COLS.reduce((a, b) => a + b, 0) - 3.5));
       rows.push({ kind: "row", cells, lines: [text], h: Math.max(1, text.length) * 2.7 + 1.5, color });
     };
     const head = (t: string, cells: string[]) => rows.push({ kind: "head", cells: [t, ...cells], lines: [], h: 5.4 });
@@ -620,12 +623,21 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
     if (r.ceiling.length) {
       const name = (q: Room["refX"]) => (q ? `From ${q.label.replace(/ \(.*/, "").replace("Wall ", "")}` : "");
       head("Ceiling", ["Underside", name(r.refX), name(r.refY)]);
-      for (const c of r.ceiling)
+      // One distance to the middle; two for the near and the far end of a long light; none for an LED strip.
+      const away = (at: number[], q: Room["refX"]) =>
+        q ? at.map((v) => Math.abs(v - q.v)).sort((a, b) => a - b).map(mm).join(" - ") : "";
+      for (const c of r.ceiling) {
+        const more = [
+          c.kind === "strip" ? `${c.length.toFixed(2)} m long` : "",
+          c.xs.length + c.ys.length > 2 ? "to both ends" : "",
+          c.beside ? `${mm(c.beside.d)} from wall ${c.beside.wall}` : "",
+        ].filter(Boolean);
         add(
-          [c.no, mm(c.h), c.kind === "strip" || c.dx === null ? "" : mm(c.dx), c.kind === "strip" || c.dy === null ? "" : mm(c.dy)],
-          [`${c.item.tag}${c.kind === "strip" ? `, ${c.length.toFixed(2)} m long` : ""}${c.item.comment ? ` - ${c.item.comment}` : ""}`],
+          [c.no, mm(c.h), away(c.xs, r.refX), away(c.ys, r.refY)],
+          [`${[c.item.tag, ...more].join(", ")}${c.item.comment ? ` - ${c.item.comment}` : ""}`],
           COLOR[c.kind],
         );
+      }
     }
     return rows;
   }
@@ -888,7 +900,8 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
       taken.push({ x: q.at[0] - 1.2, y: q.at[1] - 1.2, w: 2.4, h: 2.4 });
     }
     for (const q of spots) tagged(q.no, q.at, q.col, taken, box, true);
-    const left = table(rowsFor(r), M + PIC_W + 10, y + 5, y + ROW - 3, W - 2 * M - PIC_W - 14);
+    const wide = W - 2 * M - PIC_W - 14;
+    const left = table(rowsFor(r, wide), M + PIC_W + 10, y + 5, y + ROW - 3, wide);
     if (left.length) {
       font(6.5, false, GREY);
       say(`...and ${left.filter((q) => q.kind === "row").length} more, see the flat drawings`, M + PIC_W + 10, y + ROW - 1.5);
@@ -1121,7 +1134,7 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
     const demo = (kind: CeilingPoint["kind"], a: number, b: number) => (cx: number, cy: number) =>
       ceilingSymbol({ kind, at: [cx, cy], poly: [[cx - a, cy - b], [cx + a, cy - b], [cx + a, cy + b], [cx - a, cy + b]] } as CeilingPoint, (p) => p);
     key(demo("light", 1, 1), "Light");
-    key(demo("strip", 4, 0.1), "LED strip");
+    key(demo("strip", 4, 0.1), "LED strip or track light");
     key(demo("fan", 2.2, 2.2), "Fan or exhaust");
     key(demo("equipment", 3, 1.4), "Equipment: AC unit, TV, cooker hood, water heater (E on walls)");
     key((cx, cy) => balloon("C1", cx, cy, COLOR.light), "Point at the ceiling, set out on the room plan");
