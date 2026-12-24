@@ -14,6 +14,12 @@ const today = () => {
   return d.toISOString().slice(0, 10);
 };
 
+/** "2026-12-24" → "24 Dec 2026", the way the bill prints it */
+const showDate = (d: string) => {
+  const [y, m, day] = d.slice(0, 10).split("-").map(Number);
+  return `${String(day).padStart(2, "0")} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m - 1]} ${y}`;
+};
+
 function PaymentLine({ p, billId, cur, onChanged }: {
   p: api.BillPayment; billId: number; cur: string; onChanged: () => void;
 }) {
@@ -192,13 +198,15 @@ export function BillRow({ bill, cur, onChanged }: { bill: api.Bill; cur: string;
   const [preview, setPreview] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [newNum, setNewNum] = useState("");
+  const [dating, setDating] = useState(false);
+  const [newDate, setNewDate] = useState("");
   const [tplOpen, setTplOpen] = useState(false);
   const [tpls, setTpls] = useState<api.BillTemplate[] | null>(null);
   const [tplPick, setTplPick] = useState("");
   const num = bill.bill_number ?? bill.number ?? `Bill ${bill.id}`;
   const canRename = bill.status === "draft" && !bill.is_signed;
   // changes whenever the PDF may have changed, so an open preview reloads
-  const pdfVersion = `${bill.status}|${bill.signed_at ?? ""}|${bill.amount}|${bill.bill_number}|${bill.note_text ?? ""}|${bill.template ?? ""}`;
+  const pdfVersion = `${bill.status}|${bill.signed_at ?? ""}|${bill.amount}|${bill.bill_number}|${bill.bill_date ?? ""}|${bill.note_text ?? ""}|${bill.template ?? ""}`;
   function openTemplates() {
     setTplPick(bill.template ? String(bill.template) : "");
     setTplOpen(true);
@@ -211,6 +219,7 @@ export function BillRow({ bill, cur, onChanged }: { bill: api.Bill; cur: string;
     setBusy(true); setErr(null);
     try { await fn(); onChanged(); } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
   }
+  const saveDate = (d: string) => run(async () => { await api.setBillDate(bill.id, d); setDating(false); });
 
   return (
     <div style={{ borderTop: `1px solid ${C.border}`, padding: "10px 0" }}>
@@ -242,6 +251,30 @@ export function BillRow({ bill, cur, onChanged }: { bill: api.Bill; cur: string;
         )}
         <StatusPill status={bill.status} />
         <span style={{ fontSize: 13, color: C.t2 }}>{money(bill.amount, cur)}</span>
+        {dating ? (
+          <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+            <input aria-label="Bill date" name="bill_date" type="date" autoFocus value={newDate}
+              onChange={(e) => setNewDate(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setDating(false);
+                if (e.key === "Enter" && newDate && newDate !== bill.bill_date) saveDate(newDate);
+              }}
+              style={{ ...input, width: 150, padding: "4px 8px", fontSize: 13 }} />
+            <Btn kind="primary" disabled={busy || !newDate || newDate === bill.bill_date} onClick={() => saveDate(newDate)}>Save</Btn>
+            {bill.bill_date !== today() && <Btn disabled={busy} onClick={() => saveDate(today())}>Use today</Btn>}
+            <Btn disabled={busy} onClick={() => setDating(false)}>Cancel</Btn>
+          </span>
+        ) : bill.bill_date ? (
+          <span style={{ fontSize: 12, color: C.t3, display: "inline-flex", gap: 6, alignItems: "baseline" }}>
+            Dated {showDate(bill.bill_date)}
+            {canRename && bill.source !== "uploaded" && (
+              <button type="button" title="Change the date printed on the bill" onClick={() => { setNewDate(bill.bill_date!); setDating(true); }}
+                style={{ fontSize: 11.5, color: C.teal, background: "none", border: "none", textDecoration: "underline", cursor: "pointer", padding: 0 }}>
+                edit date
+              </button>
+            )}
+          </span>
+        ) : null}
         {bill.paid_amount !== undefined && <span style={{ fontSize: 12, color: C.t3 }}>Paid {money(bill.paid_amount, cur)}</span>}
         <span style={{ flex: 1 }} />
         <Btn disabled={busy} onClick={() => setPreview((v) => !v)}>{preview ? "Hide preview" : "Preview"}</Btn>

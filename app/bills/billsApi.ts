@@ -315,6 +315,12 @@ export const renameBill = (id: number, bill_number: string) =>
     method: "PATCH",
     body: JSON.stringify({ bill_number }),
   });
+/** change a draft's printed date (YYYY-MM-DD); the server redraws the PDF */
+export const setBillDate = (id: number, bill_date: string) =>
+  call<Bill>(`/api/feecalc/bills/${id}/`, {
+    method: "PATCH",
+    body: JSON.stringify({ bill_date }),
+  });
 /** re-render the PDF; pass a template id to switch the bill to another template */
 export const regenerateBill = (id: number, template?: number) =>
   call<Bill>(`/api/feecalc/bills/${id}/regenerate/`, {
