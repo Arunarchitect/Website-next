@@ -9,7 +9,7 @@ import { CrepeBuilder } from "@milkdown/crepe/builder";
 import { linkTooltip } from "@milkdown/crepe/feature/link-tooltip";
 import { placeholder } from "@milkdown/crepe/feature/placeholder";
 import { table } from "@milkdown/crepe/feature/table";
-import { commandsCtx, editorViewCtx, parserCtx } from "@milkdown/kit/core";
+import { commandsCtx, editorViewCtx, parserCtx, remarkStringifyOptionsCtx } from "@milkdown/kit/core";
 import {
   imageSchema,
   toggleBulletListCommand,
@@ -23,13 +23,46 @@ import {
 import { insertTableCommand } from "@milkdown/kit/preset/gfm";
 import { redoCommand, undoCommand } from "@milkdown/kit/plugin/history";
 import { TextSelection } from "@milkdown/kit/prose/state";
-import { $view } from "@milkdown/kit/utils";
+import { $markSchema, $remark, $view } from "@milkdown/kit/utils";
 import "@milkdown/crepe/theme/common/prosemirror.css";
 import "@milkdown/crepe/theme/common/reset.css";
 import "@milkdown/crepe/theme/common/link-tooltip.css";
 import "@milkdown/crepe/theme/common/placeholder.css";
 import "@milkdown/crepe/theme/common/table.css";
 import type { EditorCommand, EditorHandle, EditorState } from "./editorTypes";
+import { TEXT_COLORS, remarkTextColor, type TextColor } from "./textColor";
+
+const colorRemark = $remark("textColor", () => remarkTextColor);
+const colorMark = $markSchema("textColor", () => ({
+  attrs: { color: { default: "red", validate: "string" } },
+  parseDOM: TEXT_COLORS.map((color) => ({ tag: `span.rp-c-${color}`, attrs: { color } })),
+  toDOM: (mark) => ["span", { class: `rp-c-${mark.attrs.color}` }, 0],
+  parseMarkdown: {
+    match: (node) => node.type === "textColor",
+    runner: (state, node, type) => {
+      state.openMark(type, { color: node.color });
+      state.next(node.children);
+      state.closeMark(type);
+    },
+  },
+  toMarkdown: {
+    match: (mark) => mark.type.name === "textColor",
+    runner: (state, mark) => {
+      state.withMark(mark, "textColor", undefined, { color: mark.attrs.color });
+    },
+  },
+}));
+
+type MdWriter = {
+  enter: (construct: "label") => () => void;
+  containerPhrasing: (node: unknown, info: object) => string;
+};
+const writeColor = (node: { color: string }, _parent: unknown, state: MdWriter, info: object) => {
+  const exit = state.enter("label"); // escapes brackets inside the text
+  const inner = state.containerPhrasing(node, { ...info, before: "[", after: "]" });
+  exit();
+  return `[${inner}]{.${node.color}}`;
+};
 
 type Props = {
   value: string;
@@ -68,6 +101,20 @@ export default function VisualEditor(props: Props) {
       .addFeature(table)
       .addFeature(linkTooltip, { inputPlaceholder: "Paste a link" })
       .addFeature(placeholder, { text: "Start writing…", mode: "doc" });
+
+    // text colour is stored as [text]{.red}
+    crepe.editor
+      .config((ctx) =>
+        ctx.update(remarkStringifyOptionsCtx, (options) => ({
+          ...options,
+          handlers: {
+            ...options.handlers,
+            textColor: writeColor,
+          } as typeof options.handlers,
+        })),
+      )
+      .use(colorRemark)
+      .use(colorMark);
 
     // pictures are stored as ![caption](img:12); show the real file and its caption
     crepe.editor.use(
@@ -119,6 +166,13 @@ export default function VisualEditor(props: Props) {
             ? !!type.isInSet(state.storedMarks ?? $from.marks())
             : state.doc.rangeHasMark(from, to, type);
         };
+        const colorAt = () => {
+          const type = state.schema.marks.textColor;
+          const marks = empty
+            ? (state.storedMarks ?? $from.marks())
+            : (state.doc.resolve(from + 1 <= to ? from + 1 : to).marks());
+          return (type?.isInSet(marks)?.attrs.color as TextColor | undefined) ?? null;
+        };
         let list: EditorState["list"] = null;
         for (let d = $from.depth; d > 0; d--) {
           const name = $from.node(d).type.name;
@@ -131,6 +185,7 @@ export default function VisualEditor(props: Props) {
           heading: $from.parent.type.name === "heading" ? Number($from.parent.attrs.level) : 0,
           bold: has("strong"),
           italic: has("emphasis"),
+          color: colorAt(),
           list,
           hasSelection: !empty,
         });
@@ -180,6 +235,21 @@ export default function VisualEditor(props: Props) {
           case "link":
             commands.call(toggleLinkCommand.key, { href: arg ?? "" });
             break;
+          case "color": {
+            // arg = colour name, "" = back to the normal colour
+            const view = ctx.get(editorViewCtx);
+            const { tr, schema, selection } = view.state;
+            const type = schema.marks.textColor;
+            if (selection.empty) {
+              tr.removeStoredMark(type); // nothing selected: colour what is typed next
+              if (arg) tr.addStoredMark(type.create({ color: arg }));
+            } else {
+              tr.removeMark(selection.from, selection.to, type);
+              if (arg) tr.addMark(selection.from, selection.to, type.create({ color: arg }));
+            }
+            view.dispatch(tr);
+            break;
+          }
           case "undo":
             commands.call(undoCommand.key);
             break;

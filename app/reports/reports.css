@@ -916,6 +916,31 @@ button.rp-pill {
   color: var(--rp-muted);
   font-size: 13px;
 }
+.rp-color-btn span {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.1;
+  border-bottom: 3px solid currentColor;
+}
+.rp-color-pop {
+  position: fixed;
+  z-index: 60;
+  width: 170px;
+  padding: 4px;
+  border: 1px solid var(--rp-line);
+  border-radius: 10px;
+  background: var(--rp-surface);
+  box-shadow: var(--rp-shadow);
+}
+.rp-color-pop .rp-icon {
+  margin-left: auto;
+}
+.rp-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: currentColor;
+}
 .rp-tool-sep {
   width: 1px;
   height: 20px;
@@ -1188,6 +1213,37 @@ button.rp-pill {
 }
 .rp-doc-read > section > :first-child {
   margin-top: 0;
+}
+/* text colours, [text]{.red} in the Markdown; the PDF uses the light ones (reports/models.py) */
+.rp .rp-c-red { color: #b3261e; }
+.rp .rp-c-orange { color: #a85400; }
+.rp .rp-c-green { color: #1b6b3a; }
+.rp .rp-c-blue { color: #1f5fae; }
+.rp .rp-c-purple { color: #7a3aa8; }
+.rp .rp-c-grey { color: #5f6878; }
+@media (prefers-color-scheme: dark) {
+  .rp .rp-c-red { color: #f0746c; }
+  .rp .rp-c-orange { color: #e9a15b; }
+  .rp .rp-c-green { color: #5cc486; }
+  .rp .rp-c-blue { color: #7fb0f0; }
+  .rp .rp-c-purple { color: #c597ec; }
+  .rp .rp-c-grey { color: #9aa1ae; }
+}
+
+/* alignment set in the editor, same as in the PDF: lists stay left when the text is on the right */
+.rp-doc-read[data-align="right"] > section > p,
+.rp [data-align="right"] .rp-visual .ProseMirror > p {
+  text-align: right;
+}
+@media (min-width: 721px) {
+  /* on a phone the lines are too short to stretch */
+  .rp-doc-read[data-align="both"] > section > :is(p, ul, ol, blockquote),
+  .rp [data-align="both"] .rp-visual .ProseMirror > :is(p, ul, ol, blockquote) {
+    text-align: justify;
+  }
+}
+.rp-doc-read .rp-fig {
+  text-align: left;
 }
 .rp-doc-read table {
   font-size: 14.5px;

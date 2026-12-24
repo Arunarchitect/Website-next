@@ -9,6 +9,7 @@ import remarkGfm from "remark-gfm";
 import { Icon, Menu } from "../ui";
 import { needsMarkdown, type EditMode, type EditorHandle, type EditorState } from "./editorTypes";
 import type { Section } from "./ReportJsonTool";
+import { remarkTextColor } from "./textColor";
 
 const VisualEditor = dynamic(() => import("./VisualEditor"), {
   ssr: false,
@@ -16,7 +17,7 @@ const VisualEditor = dynamic(() => import("./VisualEditor"), {
 });
 
 const EXTENSIONS = [markdown(), EditorView.lineWrapping];
-const REMARK = [remarkGfm];
+const REMARK = [remarkGfm, remarkTextColor];
 
 const firstImage = (files?: FileList | null) =>
   Array.from(files ?? []).find((f) => f.type.startsWith("image/"));

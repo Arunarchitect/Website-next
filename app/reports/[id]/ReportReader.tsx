@@ -12,9 +12,10 @@ import { apiFetch, downloadReport, type ExportFormat, type Report } from "../api
 import { Icon, Menu, Spinner, ToastProvider, useToast } from "../ui";
 import { headingText, readerMarkdown } from "./readerMarkdown";
 import ShareDialog from "./ShareDialog";
+import { remarkTextColor } from "./textColor";
 import "../reports.css";
 
-const REMARK = [remarkGfm];
+const REMARK = [remarkGfm, remarkTextColor];
 
 const COMPONENTS: Components = {
   // spans, not <figure>: Markdown puts images inside a <p>
@@ -244,7 +245,7 @@ function Reader({ path, guest = false }: Props) {
               </details>
             </>
           )}
-          <article className="rp-doc rp-doc-read">
+          <article className="rp-doc rp-doc-read" data-align={report.text_align}>
             {sections.map((s) => (
               <section key={s.id} id={`section-${s.id}`}>
                 <ReactMarkdown remarkPlugins={REMARK} urlTransform={urlTransform} components={COMPONENTS}>

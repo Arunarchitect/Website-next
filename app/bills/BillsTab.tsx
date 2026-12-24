@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import * as api from "./billsApi";
 import { C } from "../feecalc/feeCalcTypes";
+import { DetailsFields, DetailsLine, filledDetails } from "./BillDetails";
 import BillPreview from "./BillPreview";
 import SignPicker from "./SignPicker";
 import { Btn, Card, Field, Msg, StatusPill, errText, input, money } from "./ui";
@@ -206,7 +207,7 @@ export function BillRow({ bill, cur, onChanged }: { bill: api.Bill; cur: string;
   const num = bill.bill_number ?? bill.number ?? `Bill ${bill.id}`;
   const canRename = bill.status === "draft" && !bill.is_signed;
   // changes whenever the PDF may have changed, so an open preview reloads
-  const pdfVersion = `${bill.status}|${bill.signed_at ?? ""}|${bill.amount}|${bill.bill_number}|${bill.bill_date ?? ""}|${bill.note_text ?? ""}|${bill.template ?? ""}`;
+  const pdfVersion = `${bill.status}|${bill.signed_at ?? ""}|${bill.amount}|${bill.bill_number}|${bill.bill_date ?? ""}|${bill.note_text ?? ""}|${bill.template ?? ""}|${bill.heading ?? ""}|${bill.client_salutation ?? ""}|${bill.client_address ?? ""}`;
   function openTemplates() {
     setTplPick(bill.template ? String(bill.template) : "");
     setTplOpen(true);
@@ -364,6 +365,7 @@ export function BillRow({ bill, cur, onChanged }: { bill: api.Bill; cur: string;
           )}
         </div>
       )}
+      <DetailsLine bill={bill} onChanged={onChanged} />
       <NoteLine bill={bill} onChanged={onChanged} />
       <SignatureLine bill={bill} onChanged={onChanged} />
       {preview && <BillPreview billId={bill.id} version={pdfVersion} />}
@@ -411,6 +413,7 @@ function NewBillForm({ inst, templates, onDone }: { inst: api.Instalment; templa
   const [amount, setAmount] = useState("");
   const [issue, setIssue] = useState(true);
   const [billNo, setBillNo] = useState("");
+  const [details, setDetails] = useState<api.BillDetails>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const id = `nb-${inst.id}`;
@@ -424,6 +427,7 @@ function NewBillForm({ inst, templates, onDone }: { inst: api.Instalment; templa
     if (amount.trim()) fd.append("amount", amount.trim());
     fd.append("issue", issue ? "true" : "false");
     if (billNo.trim()) fd.append("bill_number", billNo.trim());
+    if (mode === "template") Object.entries(filledDetails(details)).forEach(([k, v]) => fd.append(k, v));
     setBusy(true); setErr(null);
     try { await api.createBill(fd); onDone(); } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
   }
@@ -455,6 +459,7 @@ function NewBillForm({ inst, templates, onDone }: { inst: api.Instalment; templa
             value={billNo} onChange={(e) => setBillNo(e.target.value)} style={input} />
         </Field>
       </div>
+      {mode === "template" && <DetailsFields id={id} value={details} onChange={setDetails} clientHint="Empty = same as this project's last bill" />}
       <label style={{ fontSize: 13 }}><input type="checkbox" name="issue" checked={issue} onChange={(e) => setIssue(e.target.checked)} /> Issue now (shows to the client)</label>
       {err && <Msg>{err}</Msg>}
       <div><Btn kind="primary" disabled={busy} onClick={submit}>{busy ? "Creating…" : "Create bill"}</Btn></div>

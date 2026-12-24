@@ -2,6 +2,9 @@ import type { ReportImage, Section } from "./[id]/ReportJsonTool";
 
 const BASE = process.env.NEXT_PUBLIC_HOST;
 
+/** Alignment of paragraphs on the report page, in the editor and in the PDF. */
+export type TextAlign = "left" | "both" | "right";
+
 export type Report = {
   id: number;
   title: string;
@@ -12,6 +15,7 @@ export type Report = {
   created_at: string;
   updated_at: string;
   shared_with_clients: boolean;
+  text_align?: TextAlign; // missing on an API older than this field
   guest_token?: string | null; // only sent to people who can manage the report
   // missing on an API older than these fields: treat as allowed, the server still checks
   can_edit?: boolean; // admin, manager, member or owner

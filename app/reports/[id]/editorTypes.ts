@@ -1,3 +1,5 @@
+import { withoutColor, type TextColor } from "./textColor";
+
 export type EditorCommand =
   | "text"
   | "heading"
@@ -8,6 +10,7 @@ export type EditorCommand =
   | "numbers"
   | "table"
   | "link"
+  | "color"
   | "undo"
   | "redo";
 
@@ -24,6 +27,7 @@ export type EditorState = {
   heading: number; // 0 = normal text
   bold: boolean;
   italic: boolean;
+  color: TextColor | null;
   list: "bullet" | "ordered" | null;
   hasSelection: boolean;
 };
@@ -32,4 +36,4 @@ export type EditMode = "visual" | "markdown";
 
 /** Quarto-only syntax the visual editor would damage; such sections open as Markdown. */
 export const needsMarkdown = (text: string) =>
-  /^\s*:{3,}|\{\{<|\{=\w+\}|\]\([^)\n]*\)\{[^}\n]*\}|^#{1,6}\s.*\{[#.][^}\n]*\}\s*$|\$\$/m.test(text);
+  /^\s*:{3,}|\{\{<|\{=\w+\}|\]\([^)\n]*\)\{[^}\n]*\}|^#{1,6}\s.*\{[#.][^}\n]*\}\s*$|\$\$/m.test(withoutColor(text));

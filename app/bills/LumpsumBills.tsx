@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState } from "react";
 import * as api from "./billsApi";
 import { C } from "../feecalc/feeCalcTypes";
+import { DetailsFields, filledDetails } from "./BillDetails";
 import { BillRow } from "./BillsTab";
 import { amountInWords } from "./amountWords";
 import { Btn, Card, Field, ListSkeleton, Msg, errText, input, money } from "./ui";
@@ -134,6 +135,7 @@ function LumpsumForm({ projectId, insts, templates, cur, edit, onDone, onCancel 
   const [billNo, setBillNo] = useState("");
   const [issue, setIssue] = useState(false);
   const [note, setNote] = useState("");
+  const [details, setDetails] = useState<api.BillDetails>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [jsonOpen, setJsonOpen] = useState(false);
@@ -199,6 +201,7 @@ function LumpsumForm({ projectId, insts, templates, cur, edit, onDone, onCancel 
           project: projectId, title, items, adjust_instalment: withStage ? Number(stage) : null,
           discount_percentage: d ? String(d) : undefined,
           print_note: note.trim() || undefined,
+          ...filledDetails(details),
           template: Number(tpl), bill_number: billNo.trim() || undefined, issue,
         });
       }
@@ -381,6 +384,7 @@ function LumpsumForm({ projectId, insts, templates, cur, edit, onDone, onCancel 
           </Field>
         </div>
       )}
+      {!edit && <DetailsFields id="ls" value={details} onChange={setDetails} clientHint="Empty = same as this project's last bill" />}
       {!edit && (
         <Field label="Note on the bill (optional — empty = automatic, e.g. “will be adjusted against Stage 2”)" htmlFor="ls-note">
           <textarea id="ls-note" name="print_note" rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)}

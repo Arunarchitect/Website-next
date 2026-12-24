@@ -163,6 +163,16 @@ export default function TemplatesTab({ orgId }: { orgId: number }) {
                     note box ✓
                   </span>
                 )}
+                {t.has_heading_box && (
+                  <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: C.green, background: C.greenBg, borderRadius: 5, padding: "2px 7px" }}>
+                    heading box ✓
+                  </span>
+                )}
+                {t.has_client_box && (
+                  <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: C.green, background: C.greenBg, borderRadius: 5, padding: "2px 7px" }}>
+                    client box ✓
+                  </span>
+                )}
               </span>
               <Btn disabled={!!busy} onClick={() => act(() => api.downloadTemplateSvg(t.id, t.name), "Downloading…", undefined, false)}>Download SVG</Btn>
               <Btn disabled={!!busy} onClick={() => pickReplacement(t)}>Replace SVG</Btn>
@@ -205,6 +215,11 @@ export default function TemplatesTab({ orgId }: { orgId: number }) {
             area. Lump-sum bills list their items in it, one row each (&quot;1. Description&quot; on the left, amount on the right);
             stage bills show one row with the stage and amount. Set the box&apos;s <code>font-size</code> attribute to change the
             text size (default 3.3). Use it instead of the {"{{stage_name}}"} / {"{{amount}}"} line in the particulars.
+          </div>
+          <div style={{ fontSize: 12.5, color: C.t3, marginTop: 8, background: C.surface, border: `1px solid ${C.border}`, borderRadius: 8, padding: "9px 12px" }}>
+            <strong style={{ color: C.t1 }}>Heading and client boxes (optional):</strong> a rectangle with id <code>heading</code> prints
+            the heading typed on the bill; its <code>data-default</code> attribute is the heading used when a bill has none. A rectangle
+            with id <code>client</code> prints the salutation and client name, then the address typed on the bill. Both wrap to the box.
           </div>
         </Card>
       </div>

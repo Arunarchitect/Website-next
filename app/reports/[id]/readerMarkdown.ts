@@ -3,6 +3,11 @@
  * raw ":::" fences and "{#fig-x}" attributes. The stored text is not changed.
  */
 
+import { TEXT_COLORS, withoutColor } from "./textColor";
+
+// {#sec-x} or {.unnumbered} after a heading, {#fig-x width=..} after a picture; not a text colour
+const ATTRS = new RegExp(`(^#{1,6}\\s.*?|\\]\\([^)]*\\))\\s*\\{(?!\\.(?:${TEXT_COLORS.join("|")})\\})[#.][^}]*\\}`, "g");
+
 const CALLOUT = /^\s*:{3,}\s*\{[^}]*\.callout-(note|tip|warning|caution|important)\b([^}]*)\}\s*$/;
 const DIV = /^\s*:{3,}(\s*(\{[^}]*\}|[\w-]+))?\s*$/;
 const FENCE = /^\s*(`{3,}|~{3,})/;
@@ -46,7 +51,7 @@ export function readerMarkdown(src: string): string {
       quote +
         line
           .replace(/\{\{<.*?>\}\}/g, "") // {{< pagebreak >}}
-          .replace(/(^#{1,6}\s.*?|\]\([^)]*\))\s*\{[#.][^}]*\}/g, "$1"), // {#sec-x}, {#fig-x width=..}
+          .replace(ATTRS, "$1"),
     );
   }
   return out.join("\n");
@@ -55,7 +60,7 @@ export function readerMarkdown(src: string): string {
 /** First heading of a section as plain text, for the contents list. */
 export function headingText(md: string): string {
   const h = md.match(/^#{1,6}\s+(.+)$/m)?.[1] ?? "";
-  return h
+  return withoutColor(h)
     .replace(/\{[#.][^}]*\}\s*$/, "")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/[*`]|\s#+\s*$/g, "")

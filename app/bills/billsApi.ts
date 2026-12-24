@@ -187,6 +187,21 @@ export interface Bill {
   auto_note?: boolean;
   note_text?: string;
   template_has_note_box?: boolean;
+  /** heading above the items: own text, or (when empty) the template's default_heading */
+  heading?: string;
+  default_heading?: string;
+  /** printed as "Mr. <client name>", with the address under it */
+  client_name?: string;
+  client_salutation?: string;
+  client_address?: string;
+  template_has_heading_box?: boolean;
+  template_has_client_box?: boolean;
+}
+/** heading and client details printed on a bill */
+export interface BillDetails {
+  heading?: string;
+  client_salutation?: string;
+  client_address?: string;
 }
 export interface Signatory {
   id: number;
@@ -224,6 +239,8 @@ export interface BillTemplate {
   has_seal_box?: boolean;
   has_items_box?: boolean;
   has_note_box?: boolean;
+  has_heading_box?: boolean;
+  has_client_box?: boolean;
 }
 export interface Member {
   id: number;
@@ -321,6 +338,9 @@ export const setBillDate = (id: number, bill_date: string) =>
     method: "PATCH",
     body: JSON.stringify({ bill_date }),
   });
+/** change an unsigned draft's heading, salutation and address; the server redraws the PDF */
+export const setBillDetails = (id: number, body: BillDetails) =>
+  call<Bill>(`/api/feecalc/bills/${id}/`, { method: "PATCH", body: JSON.stringify(body) });
 /** re-render the PDF; pass a template id to switch the bill to another template */
 export const regenerateBill = (id: number, template?: number) =>
   call<Bill>(`/api/feecalc/bills/${id}/regenerate/`, {
@@ -376,7 +396,7 @@ export const deleteMySignature = (id: number) =>
   call<SigList>(`/api/signature/me/${id}/`, { method: "DELETE" }).then((d) => d.signatures);
 
 // ── Lump-sum (itemised) bills ──────────────────────────────────────────────
-export interface LumpsumBody {
+export interface LumpsumBody extends BillDetails {
   project: number;
   title: string;
   /** quantity and rate optional: an amount alone is enough */

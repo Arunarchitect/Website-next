@@ -10,6 +10,7 @@ import {
   downloadReport,
   type ExportFormat,
   type Report,
+  type TextAlign,
 } from "../../api";
 import {
   Icon,
@@ -30,6 +31,7 @@ import type {
   EditorState,
 } from "../editorTypes";
 import AiAssistant from "../AiAssistant";
+import { withoutColor } from "../textColor";
 import "../../reports.css";
 
 type SaveState = "idle" | "saving" | "error";
@@ -37,7 +39,7 @@ const AUTOSAVE_MS = 1200;
 
 const MODE_KEY = "rp-edit-mode";
 
-const headingOf = (c: string) => c.match(/^#{1,6}\s+(.+)$/m)?.[1].trim();
+const headingOf = (c: string) => withoutColor(c.match(/^#{1,6}\s+(.+)$/m)?.[1] ?? "").trim() || undefined;
 
 export default function ReportEditPage() {
   return (
@@ -366,10 +368,10 @@ function ReportEditor() {
     if (sid === activeRef.current) setTools(state);
   }, []);
 
-  const onCommand = (command: EditorCommand) => {
+  const onCommand = (command: EditorCommand, arg?: string) => {
     const handle = activeId == null ? undefined : views.current.get(activeId);
     if (!handle?.run || !handle.isConnected()) return;
-    if (command !== "link") return handle.run(command);
+    if (command !== "link") return handle.run(command, arg);
     if (!tools?.hasSelection)
       return toast("Select the words you want to link first.");
     const href = window.prompt("Link address", "https://")?.trim();
@@ -603,6 +605,19 @@ function ReportEditor() {
     else toast("Couldn't rename the report.", "error");
   };
 
+  const saveAlign = async (text_align: TextAlign) => {
+    const before = report?.text_align;
+    if (!report || text_align === before) return;
+    setReport((r) => (r ? { ...r, text_align } : r)); // show it at once
+    const res = await api(`/docs/${id}/`, {
+      method: "PATCH",
+      body: JSON.stringify({ text_align }),
+    }).catch(() => null);
+    if (res?.ok) return toast("Alignment changed for the whole report", "success");
+    setReport((r) => (r ? { ...r, text_align: before } : r));
+    toast("Couldn't change the alignment.", "error");
+  };
+
   // ── render ──────────────────────────────────────────────────────────────
 
   if (!report) {
@@ -755,6 +770,8 @@ function ReportEditor() {
             }
             onCommand={onCommand}
             onPicture={(f) => activeId != null && onUpload(activeId, f)}
+            align={report.text_align}
+            onAlign={saveAlign}
           />
         ) : (
           <button
@@ -886,7 +903,7 @@ function ReportEditor() {
           </details>
         </aside>
 
-        <main>
+        <main data-align={report.text_align}>
           {sections.map((s, i) => (
             <SectionCard
               key={s.id}

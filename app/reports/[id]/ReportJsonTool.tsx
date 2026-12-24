@@ -114,6 +114,7 @@ const AI_INSTRUCTIONS = [
   "DELETE a section only if the request says so: {\"id\": <id>, \"delete\": true}.",
   "'content' is Markdown: headings (start each section with a ## heading), lists, GFM tables, **bold**. Do NOT include a YAML front-matter block (--- ... ---). The report title, subtitle and date are added automatically. Keep any numbering style already used in the headings unless asked to change it.",
   "IMAGES: refer to an uploaded image ONLY as ![caption](img:ID) using an id listed in 'images' (the 'use' field gives the exact text). You may move, reuse or remove these references. Never invent an image id and never use a URL or file path. You cannot create or delete images: if the request needs a picture that is not in 'images', write a line like \"> TODO: add image of the site plan\" instead.",
+  "COLOURED TEXT is written [some text]{.red}. Allowed names: red, orange, green, blue, purple, grey. Keep existing ones unless asked to change them.",
   "Code chunks such as ```{python} are NOT executed when the report is exported, so do not add them. Use plain Markdown tables and text.",
   "Keep facts, numbers and placeholders such as [●] exactly as they are unless the request changes them. Never invent figures, costs, dates or quotations.",
   "'title' is at most 200 characters.",
