@@ -239,3 +239,26 @@ MentionTextarea's inserted token format — @[Display Name](userId) — is a har
 Every manual IssueDetailSerializer(...) / IssueListSerializer(...) call in views.py must pass context={'request': request}, or the new permission SerializerMethodFields will KeyError. DRF's default get_serializer(...) injects context automatically; only the hand-rolled calls (in resolve, import_bcf, link_issue, unlink_issue, access) need it.
 
 Permission flags default to false on the frontend if the backend hasn't shipped them yet (!!data.can_edit, etc. in convertDjangoIssue). If the UI suddenly shows no Edit button after a deploy, check that IssueListSerializer / IssueDetailSerializer actually emit can_edit / can_change_status / can_change_priority and that context={'request': request} is being passed.
+
+## Accountability (December 2026)
+
+`assigned_to` / `assignedTo` is the **accountable person**: the one who has to solve the issue. There is always one.
+
+- Defaults to whoever created the issue (`Issue.save()`); migration `0008` filled in existing issues the same way.
+- Who can transfer it: the reporter, the current accountable person, org admins and managers. No time limit.
+- Who can resolve or reopen: the reporter, the current accountable person, org admins.
+- After a transfer the previous person loses those rights (unless they are the reporter/admin).
+- Frozen once resolved/closed, so the last accountable person stays on record. Reopen to transfer again.
+- Can be accountable: active members with access to the project. Clients only on public issues. A restricted issue can only go to someone outside its allowed roles if an org admin does it.
+- Every hand-over is stored in `IssueAccountabilityLog` (from, to, by, note, time); the new person gets an `issue_assigned` priority notification.
+
+Endpoints under `/api/issues/issues/`:
+
+| Endpoint | Purpose |
+|---|---|
+| `POST <id>/assign/` `{user, note?}` | Transfer accountability |
+| `GET assignable-users/?issue=<id>` or `?project=<id>` | Who can be picked |
+| `GET accountability/` | `me` counts for everyone; `people` counts for org admins only (`null` otherwise). Takes the list's scope params |
+| `GET stats/?assigned_to=<id>` | Stats for one person |
+
+Tests: `python manage.py test issues`. UI: `app/issues/AccountabilityParts.tsx`.

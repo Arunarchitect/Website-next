@@ -8,6 +8,7 @@ import { ClassificationBadge } from "./IssueCardAccessParts";
 import { renderCommentContent } from "./commentTextRenderer";
 
 export interface CurrentUser {
+  id?: number | null;
   email: string;
   fullName: string;
   username: string;
@@ -38,6 +39,8 @@ export function IssueCard({
 }: IssueCardProps) {
   const isBim = isBimIssue(issue);
   const isCreator = isUserCreator(issue.reportedBy, currentUser);
+
+  const isAccountable = !!currentUser.id && issue.assignedToId === currentUser.id;
 
   const linkedDocuments = issue.linkedDocuments || [];
   const visibleDrawings = linkedDocuments.slice(0, maxVisibleDrawings);
@@ -111,12 +114,14 @@ export function IssueCard({
             >
               {issue.status}
             </span>
-            {issue.assignedTo && (
-              <span className="meta-item">
-                <i className="ti ti-user-check" />
-                {issue.assignedTo}
-              </span>
-            )}
+            <span
+              className={`meta-item accountable-chip ${isAccountable ? "accountable-chip-me" : ""}`}
+              title="Accountable for solving this issue"
+            >
+              <i className="ti ti-user-check" />
+              {issue.assignedTo || "Nobody accountable"}
+              {isAccountable && " (You)"}
+            </span>
             {issue.dueDate && (
               <span className="meta-item due-date">
                 <i className="ti ti-calendar-due" />

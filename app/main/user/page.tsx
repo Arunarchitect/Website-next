@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { spaceGrotesk as display, ibmPlexMono as mono } from "@/lib/fonts";
 import "./styles.css";
+import DiaryNavLink from "../DiaryNavLink";
 
 import {
   getCurrentUser,
@@ -140,6 +141,7 @@ export default function MainUserPage() {
               <span>Issues</span>
             </Link>
           )}
+          <DiaryNavLink className="user-nav-link" />
         </nav>
       </header>
 

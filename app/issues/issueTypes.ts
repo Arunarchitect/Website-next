@@ -67,6 +67,16 @@ export interface SharedUser {
   fullName: string;
 }
 
+/** One hand-over of accountability. Names are display-ready. */
+export interface AccountabilityLogEntry {
+  id: number;
+  from: string | null;
+  to: string | null;
+  changedBy: string | null;
+  note: string;
+  created: string;
+}
+
 export interface BcfViewpoint {
   guid: string;
   cameraPosition: { x: number; y: number; z: number };
@@ -164,6 +174,16 @@ interface BaseIssue {
   // Whether the CURRENT viewer may change the `priority` field. True for
   // the reporter (or an org admin).
   canChangePriority: boolean;
+
+  // --- Accountability (assignedTo IS the accountable person) -----------
+  // Whether the CURRENT viewer may hand the issue to someone else:
+  // reporter, accountable person, org admin/manager — and not finished.
+  canAssign?: boolean;
+  // Whether the CURRENT viewer may resolve/reopen it: reporter,
+  // accountable person or org admin.
+  canResolve?: boolean;
+  // Newest first. Only on the detail endpoint.
+  accountabilityLog?: AccountabilityLogEntry[];
 }
 
 export interface BimIssue extends BaseIssue {

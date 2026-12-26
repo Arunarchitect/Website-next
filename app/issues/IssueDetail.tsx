@@ -9,6 +9,7 @@ import axios from "axios";
 import {
   getPriorityColor,
   getOrganisationMembers,
+  getAssignableUsers,
   getProjectDrawings,
   getMyOrganisations,
   getOrganisationProjects,
@@ -31,6 +32,7 @@ import {
 import { ExpandableText } from "./ExpandableText";
 
 import { ManageAccessPanel } from "./IssueCardAccessParts";
+import { AccountabilitySection } from "./AccountabilityParts";
 import { renderCommentContent } from "./commentTextRenderer";
 import {
   getImageSource,
@@ -68,6 +70,7 @@ interface IssueDetailProps {
   onSortChange: () => void;
   onSave: (patch: Partial<Issue>) => Promise<void>;
   onResolve: (resolution: string, snapshotData?: string, snapshotFormat?: "png" | "jpg") => Promise<void>;
+  onAssign: (userId: number, note: string) => Promise<void>;
   onRemoveSnapshot: () => Promise<void>;
   onRemoveAttachment: (index: number) => Promise<void>;
   onAddComment: (text: string, snapshotData?: string, snapshotFormat?: "png" | "jpg") => Promise<void>;
@@ -90,6 +93,7 @@ export function IssueDetail({
   onSortChange,
   onSave,
   onResolve,
+  onAssign,
   onRemoveSnapshot,
   onRemoveAttachment,
   onAddComment,
@@ -212,14 +216,17 @@ export function IssueDetail({
   const effectiveProjectId = editProjectId || issueProjectId;
 
   useEffect(() => {
-    if (!isEditing || !effectiveOrgId) return;
+    if (!isEditing || !effectiveProjectId) return;
     let cancelled = false;
     setLoadingAssignees(true);
-    getOrganisationMembers(effectiveOrgId)
+    // Moving the issue to another project changes who can be accountable.
+    getAssignableUsers(
+      effectiveProjectId === issueProjectId ? { issue: issue.id } : { project: effectiveProjectId }
+    )
       .then((opts) => { if (!cancelled) setAssigneeOptions(opts); })
       .finally(() => { if (!cancelled) setLoadingAssignees(false); });
     return () => { cancelled = true; };
-  }, [isEditing, effectiveOrgId]);
+  }, [isEditing, effectiveProjectId, issueProjectId, issue.id]);
 
   useEffect(() => {
     if (!showManageAccess || !issueOrganisationId) return;
@@ -338,8 +345,10 @@ export function IssueDetail({
   const isCreator = isUserCreator(issue.reportedBy, currentUser) ||
     (!!issue.reportedById && !!currentUser.id && issue.reportedById === currentUser.id);
 
-  const canResolve = issue.status !== "Resolved" && issue.status !== "Closed";
-  const canReopen = issue.status === "Resolved" || issue.status === "Closed";
+  // Resolve/reopen: reporter, accountable person or org admin (server flag).
+  const isFinished = issue.status === "Resolved" || issue.status === "Closed";
+  const canResolve = !!issue.canResolve && !isFinished;
+  const canReopen = !!issue.canResolve && isFinished;
   const isBim = isBimIssue(issue);
 
   // Server-computed permission flags (see issueTypes.ts). Fall back to
@@ -486,10 +495,10 @@ export function IssueDetail({
         deliverable: editDeliverableId ? Number(editDeliverableId) : null,
       };
 
-      if (form.assignedToId && typeof form.assignedToId === 'number') {
+      // Only when actually changed, so saving an old form can't undo a
+      // transfer somebody else made in the meantime.
+      if (form.assignedToId && form.assignedToId !== issue.assignedToId) {
         patch.assignedToId = form.assignedToId;
-      } else if (form.assignedTo && !isNaN(Number(form.assignedTo))) {
-        patch.assignedToId = Number(form.assignedTo);
       }
 
       if (mainScreenshot.screenshot) {
@@ -770,6 +779,10 @@ export function IssueDetail({
             isBim={isBim}
             ifcElementCount={ifcElementCount}
           />
+
+          {!isEditing && (
+            <AccountabilitySection issue={issue} currentUserId={currentUser.id} onAssign={onAssign} />
+          )}
 
           {isEditing && (
             <IssueScopeEditFields

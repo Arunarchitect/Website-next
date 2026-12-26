@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import "./styles.css";
+import DiaryNavLink from "../DiaryNavLink";
 import { getCurrentUser, getAreacalcRole } from "./clientApi";
 import { User } from "./types";
 import { checkClientAccess } from "./clientAccess";
@@ -112,6 +113,7 @@ export default function DashClientPage() {
             <i className="ti ti-cube" aria-hidden="true" />
             <span>BIM models</span>
           </Link>
+          <DiaryNavLink className="client-nav-link" />
           <span className="client-role-badge">
             <i className="ti ti-shield" aria-hidden="true" />
             Client

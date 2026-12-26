@@ -9,6 +9,7 @@ import {
   getIssue,
   updateIssue,
   resolveIssue,
+  assignIssue,
   removeSnapshot,
   removeAttachment,
   addComment,
@@ -22,6 +23,10 @@ import { IssueDetail } from "../IssueDetail";
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { CurrentUser } from "../issueCardHelpers";
 import "../issues.css";
+import "../icons.css";
+import { spaceGrotesk as display, ibmPlexMono as mono } from "@/lib/fonts";
+
+const PAGE_CLASS = `${display.variable} ${mono.variable} issues-page issue-detail-page`;
 
 export default function IssueDetailPage() {
   const params = useParams();
@@ -105,12 +110,12 @@ export default function IssueDetailPage() {
   };
 
   if (loading) {
-    return <main className="issues-page"><p className="hero-subtitle">Loading issue…</p></main>;
+    return <main className={PAGE_CLASS}><p className="hero-subtitle">Loading issue…</p></main>;
   }
 
   if (error && !issue) {
     return (
-      <main className="issues-page">
+      <main className={PAGE_CLASS}>
         <p className="hero-subtitle">{error}</p>
         {forbidden && (
           <p className="hero-subtitle" style={{ fontSize: '13px', color: 'var(--slate)' }}>
@@ -127,7 +132,7 @@ export default function IssueDetailPage() {
   if (!issue) return null;
 
   return (
-    <main className="issues-page">
+    <main className={PAGE_CLASS}>
       <button
         className="btn-outline"
         onClick={() => router.push('/issues')}
@@ -162,6 +167,12 @@ export default function IssueDetailPage() {
           setError(null);
           await resolveIssue(issue.id, resolution, currentUser.email, snapshotData, snapshotFormat);
           await refresh();
+        }}
+        onAssign={async (userId, note) => {
+          setError(null);
+          // Use the response instead of refetching: after handing over a
+          // restricted issue you may no longer have access to it.
+          setIssue(await assignIssue(issue.id, userId, note));
         }}
         onUpdateAccess={async (access) => {
           setError(null);

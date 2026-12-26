@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { spaceGrotesk as display, ibmPlexMono as mono } from "@/lib/fonts";
 import "./issues.css";
+import "./icons.css";
 import {
   createIssue,
   getIssuesPaginated,
@@ -12,6 +13,10 @@ import {
   getMyOrganisations,
   getOrganisationProjects,
   getDeliverablesForProject,
+  getAssignableUsers,
+  getAccountability,
+  AccountabilitySummary,
+  AssigneeOption,
   DrawingOption,
   DeliverableOption,
   OrganisationSummary,
@@ -21,7 +26,8 @@ import {
 } from "./issueApi";
 
 import { Issue, IssueStatus, IssuePriority, IssueDomain, BcfTopicType } from "./issueTypes";
-import { IssueCard } from "./IssueCard";
+import { IssueCard, CurrentUser } from "./IssueCard";
+import { AccountabilitySummaryPanel, AccountableFilter } from "./AccountabilityParts";
 import { processImageFile, extractImageFromClipboard, extractImageFromDrop } from "./imageUtils";
 import { ScreenshotDropzone } from "./IssueCardParts";
 import { MentionTextarea } from "./MentionTextarea";
@@ -61,6 +67,7 @@ interface NewIssueBase {
   module: string;
   deliverable?: number;
   linkedDocumentIds?: number[];
+  assignedToId?: number;
 }
 
 interface NewIssueViewpointInput {
@@ -136,13 +143,13 @@ type SortField = "created" | "updated";
 type SortOrder = "newest" | "oldest";
 
 const SORT_FIELD_OPTIONS: { value: SortField; label: string }[] = [
-  { value: "created", label: "Date Created" },
-  { value: "updated", label: "Last Updated" },
+  { value: "created", label: "Created" },
+  { value: "updated", label: "Updated" },
 ];
 
 const SORT_ORDER_OPTIONS: { value: SortOrder; label: string }[] = [
-  { value: "newest", label: "Newest First" },
-  { value: "oldest", label: "Oldest First" },
+  { value: "newest", label: "newest first" },
+  { value: "oldest", label: "oldest first" },
 ];
 
 function buildOrderingParam(field: SortField, order: SortOrder): string {
@@ -191,6 +198,7 @@ interface PersistedFilters {
   filterDeliverableId: number | "";
   domainFilter: "all" | IssueDomain;
   activeStatFilters: StatFilterKey[];
+  accountable: AccountableFilter | null;
   searchQuery: string;
   searchMode: SearchMode;
   sortField: SortField;
@@ -262,6 +270,12 @@ export default function IssuesPage() {
     () => new Set(loadPersistedFilters().activeStatFilters ?? [])
   );
 
+  // --- Accountability: counts, and "only this person's issues" filter ------
+  const [accountability, setAccountability] = useState<AccountabilitySummary | null>(null);
+  const [accountable, setAccountable] = useState<AccountableFilter | null>(
+    () => loadPersistedFilters().accountable ?? null
+  );
+
   // Guards so the org->project and project->deliverable cascade effects
   // don't wipe out filters we just restored from sessionStorage on mount.
   //
@@ -293,14 +307,15 @@ export default function IssuesPage() {
   }, [dispatch]);
 
   const currentUserData = useCurrentUser();
-  const currentUser = {
+  const currentUser: CurrentUser = {
+    id: currentUserData?.id || accountability?.me.user_id || null,
     email: currentUserData?.email || '',
     fullName: currentUserData?.full_name || currentUserData?.display_name || '',
     username: currentUserData?.username || '',
     displayName: currentUserData?.display_name || currentUserData?.full_name || currentUserData?.email || '',
   };
 
-  const isUserCreator = (reportedBy: string, user: typeof currentUser): boolean => isUserMatch(reportedBy, user);
+  const isUserCreator = (reportedBy: string, user: CurrentUser): boolean => isUserMatch(reportedBy, user);
 
   // --- Open a linked drawing in a new tab (same behaviour as the issue
   // detail page's handleOpenDrawing) ---------------------------------------
@@ -318,14 +333,22 @@ export default function IssuesPage() {
 
   const hasActiveFilters =
     !!filterOrgId || !!filterProjectId || !!filterDeliverableId ||
-    activeStatFilters.size > 0 || !!debouncedSearch;
+    activeStatFilters.size > 0 || !!accountable || !!debouncedSearch;
 
   const clearFilters = () => {
     setFilterOrgId("");
     setFilterProjectId("");
     setFilterDeliverableId("");
     setActiveStatFilters(new Set());
+    setAccountable(null);
     setSearchQuery("");
+  };
+
+  // Picking a person shows what they still have to solve (open + in progress);
+  // the stat cards can then be used to widen it to resolved ones.
+  const handleAccountableSelect = (person: AccountableFilter | null) => {
+    setAccountable(person);
+    setActiveStatFilters(new Set<StatFilterKey>(person ? ["open", "inProgress"] : []));
   };
 
   const handleStatClick = (key: StatFilterKey) => {
@@ -347,6 +370,7 @@ export default function IssuesPage() {
       setLoading(true);
       const data = await getIssuesPaginated({
         ...scopeParams,
+        assigned_to: accountable?.id,
         status_in: buildStatusInParam(activeStatFilters),
         priority_in: buildPriorityInParam(activeStatFilters),
         search: debouncedSearch || undefined,
@@ -371,8 +395,12 @@ export default function IssuesPage() {
   // counts don't collapse to just the active chip) --------------------------
   const refreshStats = async () => {
     try {
-      const s = await getIssueStats(scopeParams);
+      const [s, a] = await Promise.all([
+        getIssueStats({ ...scopeParams, assigned_to: accountable?.id }),
+        getAccountability(scopeParams),
+      ]);
       setStats(s);
+      setAccountability(a);
     } catch (err) {
       console.error('Stats fetch error:', err);
     }
@@ -384,7 +412,7 @@ export default function IssuesPage() {
     refreshList(1);
     refreshStats();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterOrgId, filterProjectId, filterDeliverableId, domainFilter, activeStatFilters, debouncedSearch, searchMode, sortField, sortOrder]);
+  }, [filterOrgId, filterProjectId, filterDeliverableId, domainFilter, activeStatFilters, accountable, debouncedSearch, searchMode, sortField, sortOrder]);
 
   // Page changes only refetch the list.
   useEffect(() => {
@@ -403,6 +431,7 @@ export default function IssuesPage() {
       filterDeliverableId,
       domainFilter,
       activeStatFilters: Array.from(activeStatFilters),
+      accountable,
       searchQuery,
       searchMode,
       sortField,
@@ -414,7 +443,7 @@ export default function IssuesPage() {
       // Ignore storage errors (e.g. private browsing quota) — persistence
       // is a nice-to-have, not critical to the page working.
     }
-  }, [filterOrgId, filterProjectId, filterDeliverableId, domainFilter, activeStatFilters, searchQuery, searchMode, sortField, sortOrder]);
+  }, [filterOrgId, filterProjectId, filterDeliverableId, domainFilter, activeStatFilters, accountable, searchQuery, searchMode, sortField, sortOrder]);
 
   // Load the organisation list once, for the filter bar.
   useEffect(() => {
@@ -485,7 +514,7 @@ export default function IssuesPage() {
       <header className="issues-header">
         <div className="issues-brand">
           <span className="issues-brand-icon"><i className="ti ti-bug" /></span>
-          <span className="issues-brand-text">Issue Tracker</span>
+          <h1 className="issues-brand-text">Issue Tracker</h1>
         </div>
         <div className="issues-header-actions">
           <div className="domain-tabs">
@@ -501,15 +530,6 @@ export default function IssuesPage() {
         </div>
       </header>
 
-      <section className="hero">
-        <p className="hero-eyebrow">Development</p>
-        <h1 className="hero-title">Issues</h1>
-        <p className="hero-subtitle">
-          Track bugs, feature requests and ongoing improvements across the application — model
-          issues (BCF-compatible) and general design issues, side by side.
-        </p>
-      </section>
-
       {error && (
         <div className="error-banner">
           <i className="ti ti-alert-circle" />
@@ -520,6 +540,7 @@ export default function IssuesPage() {
 
       {showNewIssueForm && (
         <NewIssueForm
+          currentUserId={currentUser.id ?? null}
           onCancel={() => setShowNewIssueForm(false)}
           onCreate={async (input) => {
             try {
@@ -537,87 +558,31 @@ export default function IssuesPage() {
         />
       )}
 
+      {accountability && (
+        <AccountabilitySummaryPanel
+          summary={accountability}
+          activeId={accountable?.id ?? null}
+          onSelect={handleAccountableSelect}
+        />
+      )}
+
       <section className="stats-grid">
         <StatCard icon="ti-alert-circle" label="Open" value={stats.open} active={activeStatFilters.has("open")} urgent={stats.open > 0} onClick={() => handleStatClick("open")} />
         <StatCard icon="ti-loader" label="In Progress" value={stats.in_progress} active={activeStatFilters.has("inProgress")} onClick={() => handleStatClick("inProgress")} />
         <StatCard icon="ti-check" label="Resolved" value={stats.resolved} active={activeStatFilters.has("resolved")} onClick={() => handleStatClick("resolved")} />
-        <StatCard icon="ti-arrow-down" label="Low Priority" value={stats.low} active={activeStatFilters.has("lowPriority")} onClick={() => handleStatClick("lowPriority")} />
-        <StatCard icon="ti-minus" label="Medium Priority" value={stats.medium} active={activeStatFilters.has("mediumPriority")} onClick={() => handleStatClick("mediumPriority")} />
-        <StatCard icon="ti-flag" label="High Priority" value={stats.high} active={activeStatFilters.has("highPriority")} urgent={stats.high > 0} onClick={() => handleStatClick("highPriority")} />
+        <StatCard icon="ti-arrow-down" label="Low" value={stats.low} active={activeStatFilters.has("lowPriority")} onClick={() => handleStatClick("lowPriority")} />
+        <StatCard icon="ti-minus" label="Medium" value={stats.medium} active={activeStatFilters.has("mediumPriority")} onClick={() => handleStatClick("mediumPriority")} />
+        <StatCard icon="ti-flag" label="High" value={stats.high} active={activeStatFilters.has("highPriority")} urgent={stats.high > 0} onClick={() => handleStatClick("highPriority")} />
       </section>
 
-      {activeStatFilters.size > 0 && (
-        <div className="stat-filter-banner">
-          <i className="ti ti-filter" />
-          <span>
-            Showing <strong>{Array.from(activeStatFilters).map((k) => STAT_FILTER_LABELS[k]).join(', ')}</strong> issues only
-          </span>
-          <button type="button" className="stat-filter-banner-clear" onClick={() => setActiveStatFilters(new Set())}>
-            <i className="ti ti-x" /> Clear
-          </button>
-        </div>
-      )}
-
-      <section className="filters-section">
-        <div className="section-title">
-          <span>Filter by Organisation / Project / Deliverable</span>
-          {hasActiveFilters && (
-            <button className="filters-clear-btn" onClick={clearFilters} type="button">Clear filters</button>
-          )}
-        </div>
-        <div className="filters-row">
-          <div className="form-field">
-            <label>Organisation</label>
-            <select
-              className="field-select"
-              value={filterOrgId}
-              onChange={(e) => setFilterOrgId(e.target.value ? Number(e.target.value) : "")}
-              disabled={loadingFilterOrgs}
-            >
-              <option value="">{loadingFilterOrgs ? 'Loading organisations…' : 'All organisations'}</option>
-              {filterOrganisations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
-            </select>
-          </div>
-
-          <div className="form-field">
-            <label>Project</label>
-            <select
-              className="field-select"
-              value={filterProjectId}
-              onChange={(e) => setFilterProjectId(e.target.value ? Number(e.target.value) : "")}
-              disabled={!filterOrgId || loadingFilterProjects}
-            >
-              <option value="">
-                {!filterOrgId ? 'Select an organisation first' : loadingFilterProjects ? 'Loading projects…' : 'All projects'}
-              </option>
-              {filterProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-            </select>
-          </div>
-
-          <div className="form-field">
-            <label>Deliverable</label>
-            <select
-              className="field-select"
-              value={filterDeliverableId}
-              onChange={(e) => setFilterDeliverableId(e.target.value ? Number(e.target.value) : "")}
-              disabled={!filterProjectId || loadingFilterDeliverables}
-            >
-              <option value="">
-                {!filterProjectId ? 'Select a project first' : loadingFilterDeliverables ? 'Loading deliverables…' : 'All deliverables'}
-              </option>
-              {filterDeliverables.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
-          </div>
-        </div>
-      </section>
-
-      <section className="search-section">
+      <section className="issues-toolbar" aria-label="Search and filter issues">
         <div className="search-bar">
           <i className="ti ti-search search-bar-icon" />
           <input
             type="text"
             className="search-bar-input"
-            placeholder="Search issues by title, description, comments, module, project…"
+            placeholder="Search title, description, comments, module, project…"
+            aria-label="Search issues"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -628,34 +593,87 @@ export default function IssuesPage() {
           )}
         </div>
 
-        <div className="sort-controls" style={{ display: 'flex', gap: '10px', marginTop: '12px', flexWrap: 'wrap' }}>
-          <div className="form-field" style={{ flex: '0 0 auto', minWidth: '160px' }}>
-            <label>Search mode</label>
-            <select className="field-select" value={searchMode} onChange={(e) => setSearchMode(e.target.value as SearchMode)}>
-              {SEARCH_MODE_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-            </select>
-          </div>
-          <div className="form-field" style={{ flex: '0 0 auto', minWidth: '160px' }}>
-            <label>Sort by</label>
-            <select className="field-select" value={sortField} onChange={(e) => setSortField(e.target.value as SortField)}>
-              {SORT_FIELD_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-            </select>
-          </div>
-          <div className="form-field" style={{ flex: '0 0 auto', minWidth: '160px' }}>
-            <label>Order</label>
-            <select className="field-select" value={sortOrder} onChange={(e) => setSortOrder(e.target.value as SortOrder)}>
-              {SORT_ORDER_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-            </select>
-          </div>
-        </div>
+        <select
+          className="field-select"
+          aria-label="Search mode"
+          value={searchMode}
+          onChange={(e) => setSearchMode(e.target.value as SearchMode)}
+        >
+          {SEARCH_MODE_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+        </select>
+
+        <select
+          className="field-select"
+          aria-label="Organisation"
+          value={filterOrgId}
+          onChange={(e) => setFilterOrgId(e.target.value ? Number(e.target.value) : "")}
+          disabled={loadingFilterOrgs}
+        >
+          <option value="">{loadingFilterOrgs ? 'Loading organisations…' : 'All organisations'}</option>
+          {filterOrganisations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
+        </select>
+
+        <select
+          className="field-select"
+          aria-label="Project"
+          title={!filterOrgId ? 'Select an organisation first' : undefined}
+          value={filterProjectId}
+          onChange={(e) => setFilterProjectId(e.target.value ? Number(e.target.value) : "")}
+          disabled={!filterOrgId || loadingFilterProjects}
+        >
+          <option value="">{loadingFilterProjects ? 'Loading projects…' : 'All projects'}</option>
+          {filterProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+        </select>
+
+        <select
+          className="field-select"
+          aria-label="Deliverable"
+          title={!filterProjectId ? 'Select a project first' : undefined}
+          value={filterDeliverableId}
+          onChange={(e) => setFilterDeliverableId(e.target.value ? Number(e.target.value) : "")}
+          disabled={!filterProjectId || loadingFilterDeliverables}
+        >
+          <option value="">{loadingFilterDeliverables ? 'Loading deliverables…' : 'All deliverables'}</option>
+          {filterDeliverables.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </select>
+
+        <select
+          className="field-select"
+          aria-label="Sort by"
+          value={`${sortField}:${sortOrder}`}
+          onChange={(e) => {
+            const [field, order] = e.target.value.split(":");
+            setSortField(field as SortField);
+            setSortOrder(order as SortOrder);
+          }}
+        >
+          {SORT_FIELD_OPTIONS.flatMap((f) => SORT_ORDER_OPTIONS.map((o) => (
+            <option key={`${f.value}:${o.value}`} value={`${f.value}:${o.value}`}>{f.label}: {o.label}</option>
+          )))}
+        </select>
       </section>
 
       <section>
-        <div className="section-title">
-          <span>All Issues</span>
+        <div className="results-bar">
           <span className="issue-count">
-            {totalCount === 0 ? '0 shown' : `${rangeStart}–${rangeEnd} of ${totalCount}`}
+            {totalCount === 0 ? 'No issues' : `${rangeStart}–${rangeEnd} of ${totalCount} issues`}
           </span>
+          {accountability && accountable && (
+            <button type="button" className="filter-chip" title="Remove filter" onClick={() => setAccountable(null)}>
+              <i className="ti ti-user-check" />
+              Accountable: {accountable.name === "you" ? "You" : accountable.name}
+              <i className="ti ti-x" />
+            </button>
+          )}
+          {accountability && Array.from(activeStatFilters).map((key) => (
+            <button key={key} type="button" className="filter-chip" title="Remove filter" onClick={() => handleStatClick(key)}>
+              {STAT_FILTER_LABELS[key]}
+              <i className="ti ti-x" />
+            </button>
+          ))}
+          {accountability && hasActiveFilters && (
+            <button className="filters-clear-btn" onClick={clearFilters} type="button">Clear all</button>
+          )}
         </div>
 
         {loading ? (
@@ -732,7 +750,8 @@ function StatCard({ icon, label, value, onClick, active, urgent }: {
   );
 }
 
-function NewIssueForm({ onCreate, onCancel }: {
+function NewIssueForm({ onCreate, onCancel, currentUserId }: {
+  currentUserId: number | null;
   onCreate: (input: NewIssueInput) => Promise<void>;
   onCancel: () => void;
 }) {
@@ -766,6 +785,11 @@ function NewIssueForm({ onCreate, onCancel }: {
   const [deliverableId, setDeliverableId] = useState<number | null>(null);
   const [availableDeliverables, setAvailableDeliverables] = useState<DeliverableOption[]>([]);
   const [loadingDeliverables, setLoadingDeliverables] = useState(false);
+
+  // --- Accountable person ("" = me, the server's default) -------------------
+  const [accountableId, setAccountableId] = useState<number | "">("");
+  const [people, setPeople] = useState<AssigneeOption[]>([]);
+  const [loadingPeople, setLoadingPeople] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -845,6 +869,17 @@ function NewIssueForm({ onCreate, onCancel }: {
     return () => { cancelled = true; };
   }, [projectId]);
 
+  useEffect(() => {
+    setAccountableId("");
+    if (!projectId) { setPeople([]); return; }
+    let cancelled = false;
+    setLoadingPeople(true);
+    getAssignableUsers({ project: projectId })
+      .then((opts) => { if (!cancelled) setPeople(opts); })
+      .finally(() => { if (!cancelled) setLoadingPeople(false); });
+    return () => { cancelled = true; };
+  }, [projectId]);
+
   const applyScreenshotFile = async (file: File) => {
     setUploadError(null);
     setUploadingImage(true);
@@ -899,6 +934,7 @@ function NewIssueForm({ onCreate, onCancel }: {
         module: module.trim() || (domain === "bim" ? "Modeling" : "General"),
         deliverable: deliverableId ?? undefined,
         linkedDocumentIds: linkedDocumentIds.length > 0 ? linkedDocumentIds : undefined,
+        assignedToId: accountableId || undefined,
       };
 
       if (domain === "bim") {
@@ -1023,6 +1059,21 @@ function NewIssueForm({ onCreate, onCancel }: {
           <label>Priority</label>
           <select className="field-select" value={priority} onChange={(e) => setPriority(e.target.value as IssuePriority)}>
             {PRIORITY_OPTIONS.map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>
+        </div>
+
+        <div className="form-field">
+          <label>Accountable</label>
+          <select
+            className="field-select"
+            value={accountableId}
+            onChange={(e) => setAccountableId(e.target.value ? Number(e.target.value) : "")}
+            disabled={!projectId || loadingPeople}
+          >
+            <option value="">{loadingPeople ? 'Loading people…' : 'Me (default)'}</option>
+            {people.filter((p) => p.id !== currentUserId).map((p) => (
+              <option key={p.id} value={p.id}>{p.displayName}</option>
+            ))}
           </select>
         </div>
       </div>

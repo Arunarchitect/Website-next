@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { spaceGrotesk as display, ibmPlexMono as mono } from "@/lib/fonts";
 import "./styles.css";
+import DiaryNavLink from "../DiaryNavLink";
 
 import {
   getCurrentUser,
@@ -239,6 +240,7 @@ export default function MemberDashboardPage() {
             <i className="ti ti-cube" aria-hidden="true" />
             <span>BIM models</span>
           </Link>
+          <DiaryNavLink className="member-nav-link" />
         </nav>
       </header>
 

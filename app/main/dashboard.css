@@ -1,0 +1,65 @@
+/* app/main/dashboard.css - shared by the admin, member, client and user dashboards */
+
+/* The site layout wraps every page in a centred, max-width box with a margin.
+   The dashboards need the room, so they drop that box while mounted. */
+div:has(> .dash-shell) {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Tabler Icons (MIT, tabler.io/icons), cut down to the icons these pages use.
+   Using a new ti-* icon here? It stays blank until it is added to both this
+   file and ../fonts/tabler-dashboard-subset.woff2. */
+@font-face {
+  font-family: "tabler-dashboard";
+  src: url("../fonts/tabler-dashboard-subset.woff2") format("woff2");
+  font-display: block;
+}
+
+.dash-shell .ti {
+  font-family: "tabler-dashboard" !important;
+  font-style: normal;
+  font-weight: normal;
+  font-variant: normal;
+  text-transform: none;
+  line-height: 1;
+  -webkit-font-smoothing: antialiased;
+}
+
+.dash-shell .ti-alert-circle::before { content: "\ea05"; }
+.dash-shell .ti-arrow-right::before { content: "\ea1f"; }
+.dash-shell .ti-briefcase::before { content: "\ea46"; }
+.dash-shell .ti-bug::before { content: "\ea48"; }
+.dash-shell .ti-building::before { content: "\ea4f"; }
+.dash-shell .ti-calculator::before { content: "\eb80"; }
+.dash-shell .ti-calendar-event::before { content: "\ea52"; }
+.dash-shell .ti-check::before { content: "\ea5e"; }
+.dash-shell .ti-chevron-right::before { content: "\ea61"; }
+.dash-shell .ti-clipboard-data::before { content: "\f563"; }
+.dash-shell .ti-clock::before { content: "\ea70"; }
+.dash-shell .ti-command::before { content: "\ea78"; }
+.dash-shell .ti-cube::before { content: "\fa97"; }
+.dash-shell .ti-external-link::before { content: "\ea99"; }
+.dash-shell .ti-file-invoice::before { content: "\eb67"; }
+.dash-shell .ti-file-text::before { content: "\eaa2"; }
+.dash-shell .ti-flag::before { content: "\eaa6"; }
+.dash-shell .ti-home::before { content: "\eac1"; }
+.dash-shell .ti-info-circle::before { content: "\eac5"; }
+.dash-shell .ti-layout-dashboard::before { content: "\f02c"; }
+.dash-shell .ti-loader::before { content: "\eca3"; }
+.dash-shell .ti-lock::before { content: "\eae2"; }
+.dash-shell .ti-lock-open::before { content: "\eae1"; }
+.dash-shell .ti-mail::before { content: "\eae5"; }
+.dash-shell .ti-notebook::before { content: "\eb96"; }
+.dash-shell .ti-package::before { content: "\eaff"; }
+.dash-shell .ti-pencil::before { content: "\eb04"; }
+.dash-shell .ti-ruler-measure::before { content: "\f291"; }
+.dash-shell .ti-shield::before { content: "\eb24"; }
+.dash-shell .ti-shield-check::before { content: "\eb22"; }
+.dash-shell .ti-shopping-bag::before { content: "\f5f8"; }
+.dash-shell .ti-template::before { content: "\eb39"; }
+.dash-shell .ti-user::before { content: "\eb4d"; }
+.dash-shell .ti-user-check::before { content: "\eb49"; }
+.dash-shell .ti-users::before { content: "\ebf2"; }
+.dash-shell .ti-wallet::before { content: "\eb75"; }

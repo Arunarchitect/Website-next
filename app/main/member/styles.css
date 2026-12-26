@@ -14,9 +14,8 @@
   --green-bg: #E6F7E6;
   --green-text: #2D7A2D;
 
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 2px 24px 10px;
+  /* Fills the window; only very wide monitors get extra side space. */
+  padding: 2px max(24px, calc(50% - 880px)) 24px;
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-display), system-ui, -apple-system, sans-serif;
@@ -783,7 +782,7 @@
 /* Tools Grid (Applications) */
 .tools-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
   gap: 12px;
   margin-bottom: 32px;
 }

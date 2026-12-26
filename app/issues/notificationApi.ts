@@ -16,7 +16,8 @@ export type NotificationType =
   | 'issue_created'
   | 'mentioned'
   | 'issue_resolved'
-  | 'issue_commented';
+  | 'issue_commented'
+  | 'issue_assigned';
 
 export interface AppNotification {
   id: number;

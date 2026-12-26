@@ -118,6 +118,33 @@ export interface GetIssuesParams {
   page_size?: number;
 }
 
+export interface AccountabilityCounts {
+  /** open + in progress */
+  to_solve: number;
+  open: number;
+  in_progress: number;
+  /** high priority, still to solve */
+  high: number;
+  /** past due date, still to solve */
+  overdue: number;
+  /** resolved + closed */
+  finished: number;
+  total: number;
+}
+
+export interface AccountablePerson extends AccountabilityCounts {
+  user_id: number;
+  name: string;
+  email: string;
+}
+
+export interface AccountabilitySummary {
+  me: AccountabilityCounts & { user_id: number };
+  /** Per-person counts. null unless the viewer is an organisation admin. */
+  people: AccountablePerson[] | null;
+  unassigned: number;
+}
+
 export async function getIssuesPaginated(params?: GetIssuesParams): Promise<PaginatedIssues> {
   try {
     const response = await apiClient.get('/issues/issues/', { params });
@@ -145,6 +172,7 @@ export async function getIssueStats(params?: {
   domain?: string;
   deliverable?: number;
   classification?: string;
+  assigned_to?: number;
 }): Promise<IssueStats> {
   try {
     const response = await apiClient.get('/issues/issues/stats/', { params });
@@ -153,6 +181,44 @@ export async function getIssueStats(params?: {
     console.error('Error fetching issue stats:', error);
     return { open: 0, in_progress: 0, resolved: 0, closed: 0, low: 0, medium: 0, high: 0, total: 0 };
   }
+}
+
+export async function getAccountability(params?: {
+  organisation?: number;
+  project?: number;
+  domain?: string;
+  deliverable?: number;
+}): Promise<AccountabilitySummary | null> {
+  try {
+    const response = await apiClient.get('/issues/issues/accountability/', { params });
+    return response.data;
+  } catch (error) {
+    console.error('Error fetching accountability summary:', error);
+    return null;
+  }
+}
+
+/** People who can be made accountable for an existing issue, or for a new one in a project. */
+export async function getAssignableUsers(
+  target: { issue: number | string } | { project: number | string }
+): Promise<AssigneeOption[]> {
+  try {
+    const response = await apiClient.get('/issues/issues/assignable-users/', { params: target });
+    return unwrapListResponse<any>(response.data).map((u: any) => ({
+      id: u.id,
+      displayName: u.full_name || u.email || `User #${u.id}`,
+      email: u.email || '',
+    }));
+  } catch (error) {
+    console.error('Error fetching assignable users:', error);
+    return [];
+  }
+}
+
+/** Transfer accountability to another person. */
+export async function assignIssue(id: string | number, userId: number, note?: string): Promise<Issue> {
+  const response = await apiClient.post(`/issues/issues/${id}/assign/`, { user: userId, note: note || '' });
+  return convertDjangoIssue(response.data);
 }
 
 export const checkImageAccessibility = async (url: string): Promise<boolean> => {
@@ -508,6 +574,17 @@ const convertDjangoIssue = (data: any): Issue => {
     canEdit: !!data.can_edit,
     canChangeStatus: !!data.can_change_status,
     canChangePriority: !!data.can_change_priority,
+    // --- Accountability ---
+    canAssign: !!data.can_assign,
+    canResolve: !!data.can_resolve,
+    accountabilityLog: (data.accountability_logs || []).map((l: any) => ({
+      id: l.id,
+      from: l.from_user?.full_name || null,
+      to: l.to_user?.full_name || null,
+      changedBy: l.changed_by?.full_name || null,
+      note: l.note || '',
+      created: l.created,
+    })),
   };
 
   if (data.domain === 'bim') {
@@ -1039,6 +1116,9 @@ const issueApi = {
   updateIssue,
   updateIssueAccess,
   resolveIssue,
+  assignIssue,
+  getAssignableUsers,
+  getAccountability,
   deleteIssue,
   removeSnapshot,
   removeAttachment,

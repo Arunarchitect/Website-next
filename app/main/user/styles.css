@@ -15,9 +15,8 @@
   --client-red: #712B13;
   --client-bg: #FAECE7;
 
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 2px 24px 10px;
+  /* Fills the window; only very wide monitors get extra side space. */
+  padding: 2px max(24px, calc(50% - 880px)) 24px;
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-display), system-ui, -apple-system, sans-serif;

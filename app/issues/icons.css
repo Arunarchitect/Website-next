@@ -1,0 +1,69 @@
+/* app/issues/icons.css
+   Tabler Icons (MIT, tabler.io/icons), cut down to the icons the issue
+   tracker uses. Using a new ti-* icon here? It stays blank until it is added
+   to both this file and ../fonts/tabler-issues-subset.woff2. */
+
+@font-face {
+  font-family: "tabler-issues";
+  src: url("../fonts/tabler-issues-subset.woff2") format("woff2");
+  font-display: block;
+}
+
+.issues-page .ti {
+  font-family: "tabler-issues" !important;
+  font-style: normal;
+  font-weight: normal;
+  font-variant: normal;
+  text-transform: none;
+  line-height: 1;
+  -webkit-font-smoothing: antialiased;
+}
+
+.issues-page .ti-alert-circle::before { content: "\ea05"; }
+.issues-page .ti-alert-triangle::before { content: "\ea06"; }
+.issues-page .ti-arrow-down::before { content: "\ea16"; }
+.issues-page .ti-arrow-left::before { content: "\ea19"; }
+.issues-page .ti-arrow-right::before { content: "\ea1f"; }
+.issues-page .ti-arrow-up::before { content: "\ea25"; }
+.issues-page .ti-arrows-exchange::before { content: "\f1f4"; }
+.issues-page .ti-box::before { content: "\ea45"; }
+.issues-page .ti-bug::before { content: "\ea48"; }
+.issues-page .ti-building::before { content: "\ea4f"; }
+.issues-page .ti-calendar-due::before { content: "\f621"; }
+.issues-page .ti-check::before { content: "\ea5e"; }
+.issues-page .ti-chevron-down::before { content: "\ea5f"; }
+.issues-page .ti-chevron-left::before { content: "\ea60"; }
+.issues-page .ti-chevron-right::before { content: "\ea61"; }
+.issues-page .ti-chevron-up::before { content: "\ea62"; }
+.issues-page .ti-clock::before { content: "\ea70"; }
+.issues-page .ti-cloud-upload::before { content: "\ea75"; }
+.issues-page .ti-cube::before { content: "\fa97"; }
+.issues-page .ti-device-floppy::before { content: "\eb62"; }
+.issues-page .ti-edit::before { content: "\ea98"; }
+.issues-page .ti-file::before { content: "\eaa4"; }
+.issues-page .ti-file-barcode::before { content: "\f035"; }
+.issues-page .ti-file-code::before { content: "\ebd0"; }
+.issues-page .ti-file-pdf::before { content: "\fb10"; }
+.issues-page .ti-flag::before { content: "\eaa6"; }
+.issues-page .ti-folder::before { content: "\eaad"; }
+.issues-page .ti-history::before { content: "\ebea"; }
+.issues-page .ti-link::before { content: "\eade"; }
+.issues-page .ti-loader::before { content: "\eca3"; }
+.issues-page .ti-message::before { content: "\eaef"; }
+.issues-page .ti-message-circle::before { content: "\eaed"; }
+.issues-page .ti-message-plus::before { content: "\ec9a"; }
+.issues-page .ti-minus::before { content: "\eaf2"; }
+.issues-page .ti-paperclip::before { content: "\eb02"; }
+.issues-page .ti-pencil::before { content: "\eb04"; }
+.issues-page .ti-photo::before { content: "\eb0a"; }
+.issues-page .ti-plus::before { content: "\eb0b"; }
+.issues-page .ti-refresh::before { content: "\eb13"; }
+.issues-page .ti-search::before { content: "\eb1c"; }
+.issues-page .ti-send::before { content: "\eb1e"; }
+.issues-page .ti-shield-lock::before { content: "\ed58"; }
+.issues-page .ti-tag::before { content: "\10096"; }
+.issues-page .ti-trash::before { content: "\eb41"; }
+.issues-page .ti-user::before { content: "\eb4d"; }
+.issues-page .ti-user-check::before { content: "\eb49"; }
+.issues-page .ti-users::before { content: "\ebf2"; }
+.issues-page .ti-x::before { content: "\eb55"; }

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import "./styles.css";
+import DiaryNavLink from "../DiaryNavLink";
 
 import {
   getUserOrganisations,
@@ -268,6 +269,7 @@ export default function MainAdminPage() {
             <i className="ti ti-file-invoice" aria-hidden="true" />
             <span>Bills</span>
           </Link>
+          <DiaryNavLink className="admin-nav-link" />
         </nav>
       </header>
 

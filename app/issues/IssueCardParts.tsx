@@ -319,13 +319,6 @@ export function IssueMeta({ issue, isEditing, isBim, ifcElementCount }: IssueMet
         </span>
       )}
 
-      {!isEditing && issue.assignedTo && (
-        <span className="meta-item">
-          <i className="ti ti-user-check" />
-          {issue.assignedTo}
-        </span>
-      )}
-
       {!isEditing && (
         <>
           <span className="priority-badge" style={{ color: getPriorityColor(issue.priority) }}>
@@ -405,16 +398,17 @@ export function IssueEditForm({
       </div>
 
       <div className="form-field">
-        <label>Assigned To</label>
+        <label>Accountable</label>
         <select
           className="field-select"
           value={form.assignedToId ?? ''}
+          disabled={form.status === "Resolved" || form.status === "Closed"}
           onChange={(e) => setForm((f) => ({
             ...f,
             assignedToId: e.target.value ? Number(e.target.value) : null,
           }))}
         >
-          <option value="">Unassigned</option>
+          {form.assignedToId === null && <option value="">Select a person…</option>}
           {assigneeOptions.map((a) => (
             <option key={a.id} value={a.id}>{a.displayName}</option>
           ))}
@@ -427,7 +421,7 @@ export function IssueEditForm({
         </select>
         {loadingAssignees && <span className="file-hint">Loading people…</span>}
         {!loadingAssignees && assigneeOptions.length === 0 && issueOrganisationId && (
-          <span className="file-hint">No members found for this organisation.</span>
+          <span className="file-hint">No people found for this project.</span>
         )}
       </div>
 
@@ -1367,8 +1361,8 @@ export function ResolvePanel({
 // `canEdit` is the server-computed "may fully edit" flag (reporter-in-window
 // or org admin). `isCreator` is retained as a looser signal for
 // creator-only affordances (screenshot delete, Delete button) and is passed
-// through unchanged. Reopen is intentionally NOT gated by either — it's
-// visible to anybody who can see the issue.
+// through unchanged. Resolve and Reopen are both gated by the server's
+// can_resolve flag (reporter, accountable person or org admin).
 // ---------------------------------------------------------------------------
 
 interface ActionsBarProps {
