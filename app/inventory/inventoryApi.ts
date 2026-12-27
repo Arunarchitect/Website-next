@@ -113,6 +113,7 @@ export interface Project {
   organisation_id: number;
   organisation_name: string;
   can_edit: boolean;
+  item_count?: number; // items that are not disposed
   members: Member[];
 }
 
@@ -163,6 +164,13 @@ export interface Item {
   rate: string | null; // per unit; DRF sends decimals as strings
   cost: string | null; // rate × qty_have, read-only
   action: ActionValue;
+  is_consumable: boolean; // rice, oil, soap: stock is kept as refills
+  shelf_life_days: number | null; // fills in the expiry of a refill
+  next_expiry: string | null; // read-only, earliest expiry still in stock
+  expired_qty: string; // read-only, part of qty_have that is past its expiry
+  use_qty: string | null; // usual use: this much…
+  use_every_days: number | null; // …every this many days
+  use_since: string | null; // read-only, use is confirmed up to this day
   brand: string;
   purchase_date: string | null;
   warranty_until: string | null;
@@ -172,13 +180,46 @@ export interface Item {
 // Quantities may be sent as numbers or strings; DRF accepts both.
 export type ItemInput = Omit<
   Item,
-  | "id" | "seq" | "code" | "gap" | "cost"
+  | "id" | "seq" | "code" | "gap" | "cost" | "next_expiry" | "expired_qty" | "use_since"
   | "category_name" | "subcategory_name" | "location_name" | "custodian_details"
   | "qty_have" | "qty_needed"
 > & {
   qty_have: number | string;
   qty_needed: number | string;
+  expiry?: string | null; // of the opening stock, when an item becomes a consumable
 };
+
+/** One refill of a consumable, with its own price and expiry. */
+export interface StockBatch {
+  id: number;
+  item: number;
+  qty_bought: string;
+  qty_left: string;
+  price_paid: string | null; // total for the refill
+  rate: string | null; // per unit, read-only
+  bought_on: string;
+  expiry: string | null;
+  shop: string;
+  note: string;
+  created_at: string;
+}
+
+export interface StockMove {
+  id: number;
+  batch: number;
+  kind: "REFILL" | "USE" | "WASTE" | "RECOUNT";
+  qty: string; // + in, - out
+  cost: string | null;
+  note: string;
+  by: string;
+  created_at: string;
+}
+
+export interface Stock {
+  item: Item;
+  batches: StockBatch[];
+  moves: StockMove[];
+}
 
 export interface ImportResult {
   created: number;
@@ -285,6 +326,27 @@ export async function bulkItems(
   ).data;
 }
 
+// ── Stock of consumables ────────────────────────────────────────────────
+export async function getStock(itemId: number): Promise<Stock> {
+  return (await apiClient.get(`/inventory/items/${itemId}/stock/`)).data;
+}
+
+export async function stockAction(
+  itemId: number,
+  action: "refill" | "use" | "waste" | "recount" | "confirm-use",
+  body: Record<string, string | number | null>
+): Promise<Stock> {
+  return (await apiClient.post(`/inventory/items/${itemId}/${action}/`, body)).data;
+}
+
+export async function updateBatch(id: number, body: Partial<StockBatch>): Promise<void> {
+  await apiClient.patch(`/inventory/stock-batches/${id}/`, body);
+}
+
+export async function deleteBatch(id: number): Promise<void> {
+  await apiClient.delete(`/inventory/stock-batches/${id}/`);
+}
+
 // ── Helpers ─────────────────────────────────────────────────────────────
 export const labelOf = (list: readonly { value: string; label: string }[], value: string) =>
   list.find((o) => o.value === value)?.label ?? value;
@@ -307,6 +369,36 @@ export const money = (v: string | number | null | undefined) =>
   v === null || v === undefined || v === ""
     ? "—"
     : `₹${Number(v).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+
+/** Today where the user is, as YYYY-MM-DD. */
+export const todayISO = () => {
+  const d = new Date();
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+};
+
+/** YYYY-MM-DD plus a number of days, without time zone surprises. */
+export function addDays(iso: string, days: number) {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** "2027-01-15" -> "15 Jan", with the year only when it is over 300 days away. */
+export const fmtDay = (iso: string | null) =>
+  iso && Math.abs(Date.parse(iso) - Date.now()) < 300 * 86_400_000
+    ? new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" })
+    : fmtDate(iso);
+
+/** "2027-01-15" -> "15 Jan 2027". Also takes a full timestamp. */
+export const fmtDate = (v: string | null) =>
+  v
+    ? new Date(v.length === 10 ? `${v}T00:00:00` : v).toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : "";
 
 /** Turns an axios/DRF error into a readable string. Shows `detail` when
  * present, otherwise every field error ("name: This field is required."). */

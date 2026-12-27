@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ACTIONS, CONDITIONS, STATUSES, UNITS,
   fmtQty, getApiErrorMessage, money, unitShort,
   type Category, type Item, type ItemInput, type Location, type Member,
 } from "./inventoryApi";
 import ColorField from "./ColorField";
+import UsageFields, { cleanUsage } from "./UsageFields";
+import { lastsDays } from "./itemView";
 
 /** Free-text names typed in the form. The page finds or creates the matching
  * location / category / subcategory when saving. */
@@ -17,7 +19,7 @@ export interface SaveNames {
 }
 
 /** Initial values for a NEW item (ignored when editing). */
-export type ItemPrefill = Partial<Pick<ItemInput, "name" | "unit" | "qty_have" | "rate">>;
+export type ItemPrefill = Partial<Pick<ItemInput, "name" | "unit" | "qty_have" | "rate" | "is_consumable">>;
 
 interface Props {
   item: Item | null;
@@ -48,6 +50,10 @@ const blank = (project: number): ItemInput => ({
   qty_needed: "0",
   rate: null,
   action: "NONE",
+  is_consumable: false,
+  shelf_life_days: null,
+  use_qty: null,
+  use_every_days: null,
   brand: "",
   purchase_date: null,
   warranty_until: null,
@@ -63,6 +69,7 @@ const fromPrefill = (project: number, p?: ItemPrefill): ItemInput => {
     unit: p.unit ?? base.unit,
     qty_have: p.qty_have ?? base.qty_have,
     rate: p.rate !== undefined ? p.rate : base.rate,
+    is_consumable: p.is_consumable ?? base.is_consumable,
   };
 };
 
@@ -82,6 +89,10 @@ const fromItem = (i: Item): ItemInput => ({
   qty_needed: i.qty_needed,
   rate: i.rate,
   action: i.action,
+  is_consumable: i.is_consumable,
+  shelf_life_days: i.shelf_life_days,
+  use_qty: i.use_qty === null ? null : String(Number(i.use_qty)),
+  use_every_days: i.use_every_days,
   brand: i.brand,
   purchase_date: i.purchase_date,
   warranty_until: i.warranty_until,
@@ -146,25 +157,57 @@ export default function ItemForm({
   const [locationName, setLocationName] = useState(item?.location_name ?? "");
   const [categoryName, setCategoryName] = useState(item?.category_name ?? "");
   const [subcategoryName, setSubcategoryName] = useState(item?.subcategory_name ?? "");
+  const [expiry, setExpiry] = useState("");
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
 
+  // Ask before throwing away typed values (Escape or Cancel)
+  const snapshot = JSON.stringify([f, locationName, categoryName, subcategoryName, expiry]);
+  const [initial] = useState(snapshot);
+  const dirty = snapshot !== initial;
+  const requestClose = useCallback(() => {
+    if (saving) return;
+    if (dirty && !window.confirm("Discard your changes?")) return;
+    onClose();
+  }, [saving, dirty, onClose]);
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && requestClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [requestClose]);
 
   const set = <K extends keyof ItemInput>(k: K, v: ItemInput[K]) => setF((p) => ({ ...p, [k]: v }));
   const toggleCustodian = (id: number) =>
     set("custodians", f.custodians.includes(id) ? f.custodians.filter((c) => c !== id) : [...f.custodians, id]);
 
-  const typedCategory = categories.find((c) => c.name.toLowerCase() === categoryName.trim().toLowerCase());
+  const findCategory = (name: string) => categories.find((c) => c.name.toLowerCase() === name.trim().toLowerCase());
+  const typedCategory = findCategory(categoryName);
+  const lastCategory = useRef<Category | undefined>(typedCategory);
+
+  /** Drops the subcategory when the category is cleared, or when it belonged to
+   * the previous category and the newly picked one does not have it. */
+  function changeCategory(name: string) {
+    setCategoryName(name);
+    if (!name.trim()) {
+      setSubcategoryName("");
+      return;
+    }
+    const next = findCategory(name);
+    if (!next) return;
+    const has = (c?: Category) =>
+      !!c?.subcategories.some((s) => s.name.toLowerCase() === subcategoryName.trim().toLowerCase());
+    if (next.id !== lastCategory.current?.id && has(lastCategory.current) && !has(next)) setSubcategoryName("");
+    lastCategory.current = next;
+  }
   const newCategory = categoryName.trim() !== "" && !typedCategory;
   const newSub =
     subcategoryName.trim() !== "" &&
     !typedCategory?.subcategories.some((s) => s.name.toLowerCase() === subcategoryName.trim().toLowerCase());
 
+  // Stock and price of a consumable come from its refills, not from this form.
+  const tracked = !!item?.is_consumable && f.is_consumable;
+  const opening = f.is_consumable && !item?.is_consumable; // this save creates the first refill
   const have = Number(f.qty_have) || 0;
   const need = Number(f.qty_needed) || 0;
   const u = unitShort(f.unit);
@@ -180,14 +223,22 @@ export default function ItemForm({
     if (have < 0 || need < 0) return setErr("Quantities cannot be negative.");
     setSaving(true);
     setErr("");
+    const values: ItemInput = {
+      ...f,
+      name: f.name.trim(),
+      qty_have: f.qty_have === "" ? 0 : f.qty_have,
+      qty_needed: f.qty_needed === "" ? 0 : f.qty_needed,
+      ...(opening && { expiry: expiry || null }),
+      ...cleanUsage(f),
+    };
+    if (tracked) {
+      // Left out, so saving never undoes a refill someone just added.
+      delete (values as Partial<ItemInput>).qty_have;
+      delete (values as Partial<ItemInput>).rate;
+    }
     try {
       await onSave(
-        {
-          ...f,
-          name: f.name.trim(),
-          qty_have: f.qty_have === "" ? 0 : f.qty_have,
-          qty_needed: f.qty_needed === "" ? 0 : f.qty_needed,
-        },
+        values,
         {
           location: locationName,
           category: categoryName,
@@ -203,7 +254,7 @@ export default function ItemForm({
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4">
-      <form onSubmit={submit} className="my-8 w-full max-w-2xl rounded-lg bg-white p-5 shadow-xl">
+      <form onSubmit={submit} role="dialog" aria-modal="true" aria-label={heading} className="my-4 sm:my-8 w-full max-w-2xl rounded-lg bg-white p-5 shadow-xl">
         <h2 className="mb-4 text-lg font-semibold text-slate-900">{heading}</h2>
 
         <div className="grid gap-3 sm:grid-cols-2">
@@ -227,7 +278,7 @@ export default function ItemForm({
               className={input}
               list="inv-categories"
               value={categoryName}
-              onChange={(e) => setCategoryName(e.target.value)}
+              onChange={(e) => changeCategory(e.target.value)}
               placeholder="Pick one or type a new category"
             />
             <datalist id="inv-categories">
@@ -306,12 +357,68 @@ export default function ItemForm({
             </select>
           </Field>
 
+          <div className="rounded border border-slate-200 bg-slate-50 p-3 sm:col-span-2">
+            <label className="flex items-start gap-2 text-sm text-slate-900">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={f.is_consumable}
+                onChange={(e) => set("is_consumable", e.target.checked)}
+              />
+              <span>
+                Daily consumable
+                <span className="block text-xs text-slate-600">
+                  Rice, oil, soap. You refill it, and each refill has its own price and expiry.
+                </span>
+              </span>
+            </label>
+            {f.is_consumable && (
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <Field label="Usual shelf life in days (optional)">
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={36500}
+                    step={1}
+                    className={input}
+                    value={f.shelf_life_days ?? ""}
+                    onChange={(e) => set("shelf_life_days", e.target.value === "" ? null : Number(e.target.value))}
+                  />
+                </Field>
+                {opening && (
+                  <Field label="Expiry of what you have now (optional)">
+                    <input type="date" className={input} value={expiry} onChange={(e) => setExpiry(e.target.value)} />
+                  </Field>
+                )}
+                <div className="sm:col-span-2">
+                  <span className="mb-1 block text-sm text-slate-700">Usual use (optional)</span>
+                  <UsageFields value={f} unit={f.unit} onChange={(v) => setF((p) => ({ ...p, ...v }))} />
+                  <p className="mt-1 text-xs text-slate-600">
+                    {Number(f.use_qty) > 0 && f.use_every_days && have > 0
+                      ? `${fmtQty(have)} ${u || "nos"} lasts about ${lastsDays(have, Number(f.use_qty), f.use_every_days)} days. You confirm the amount each time.`
+                      : "Estimates when it runs out, and asks you to confirm what was used."}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="text-sm text-slate-700">
             <span className="mb-1 block">Quantity we have</span>
-            <QtyInput value={f.qty_have} unit={u} onChange={(v) => set("qty_have", v)} />
+            {tracked ? (
+              <div className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-900">
+                {fmtQty(f.qty_have)} {u || "nos"}
+                <span className="block text-xs text-slate-600">
+                  To change it, close this and click the quantity in the list.
+                </span>
+              </div>
+            ) : (
+              <QtyInput value={f.qty_have} unit={u} onChange={(v) => set("qty_have", v)} />
+            )}
           </div>
           <div className="text-sm text-slate-700">
-            <span className="mb-1 block">Quantity we need</span>
+            <span className="mb-1 block">{f.is_consumable ? "Keep at least" : "Quantity we need"}</span>
             <QtyInput value={f.qty_needed} unit={u} onChange={(v) => set("qty_needed", v)} />
             {gap > 0 && (
               <span className="mt-1 block text-xs text-amber-700">
@@ -320,23 +427,27 @@ export default function ItemForm({
             )}
           </div>
 
-          <Field label={`Rate (₹ per ${u || "unit"})`}>
-            <input
-              type="number"
-              inputMode="decimal"
-              min={0}
-              step="0.01"
-              className={input}
-              value={f.rate ?? ""}
-              onChange={(e) => set("rate", e.target.value === "" ? null : e.target.value)}
-            />
-          </Field>
-          <div className="text-sm text-slate-700">
-            <span className="mb-1 block">Cost (rate × quantity we have)</span>
-            <div className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-900">
-              {money(cost)}
-            </div>
-          </div>
+          {!tracked && (
+            <>
+              <Field label={`Rate (₹ per ${u || "unit"})`}>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  step="0.01"
+                  className={input}
+                  value={f.rate ?? ""}
+                  onChange={(e) => set("rate", e.target.value === "" ? null : e.target.value)}
+                />
+              </Field>
+              <div className="text-sm text-slate-700">
+                <span className="mb-1 block">Cost (rate × quantity we have)</span>
+                <div className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-900">
+                  {money(cost)}
+                </div>
+              </div>
+            </>
+          )}
 
           <Field label="Action" wide>
             <select className={input} value={f.action} onChange={(e) => set("action", e.target.value as ItemInput["action"])}>
@@ -359,7 +470,7 @@ export default function ItemForm({
         {err && <p role="alert" className="mt-3 text-sm text-rose-700">{err}</p>}
 
         <div className="mt-5 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded border border-slate-300 px-4 py-1.5 text-sm text-slate-700 hover:bg-slate-50">
+          <button type="button" onClick={requestClose} disabled={saving} className="rounded border border-slate-300 px-4 py-1.5 text-sm text-slate-700 hover:bg-slate-50">
             Cancel
           </button>
           <button type="submit" disabled={saving} className="rounded bg-slate-800 px-4 py-1.5 text-sm text-white hover:bg-slate-900 disabled:opacity-60">

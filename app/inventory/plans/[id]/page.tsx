@@ -39,6 +39,7 @@ import {
 } from "../../planApi";
 import { ConfirmDialog, FinishDialog } from "../PlanDialogs";
 import AddToInventoryFlow from "../AddToInventoryFlow";
+import RefillDialog from "../RefillDialog";
 import PlanJsonTool, { copyPlanForAi, type InventoryEntry } from "../PlanJsonTool";
 
 interface Pending {
@@ -116,6 +117,7 @@ export default function PlanPage() {
   const [finishOpen, setFinishOpen] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const [addInvLine, setAddInvLine] = useState<PlanLine | null>(null);
+  const [refillFor, setRefillFor] = useState<PlanLine | null>(null); // bought, going into its item
   const [jsonOpen, setJsonOpen] = useState(false);
 
   // Line editing (one line at a time)
@@ -182,6 +184,9 @@ export default function PlanPage() {
   }, [notice]);
 
   const editableProjects = useMemo(() => projects.filter((p) => p.can_edit), [projects]);
+  /** Buying this line can refill an item that the user may edit. */
+  const canRefill = (l: PlanLine) =>
+    !!l.restock && !l.added_to_inventory && editableProjects.some((p) => p.id === l.restock!.project);
   const inPlan = useMemo(
     () => new Set((plan?.lines ?? []).map((l) => l.item).filter((x): x is number => x !== null)),
     [plan]
@@ -725,8 +730,10 @@ export default function PlanPage() {
                     type="checkbox"
                     aria-label={`Bought: ${l.name}`}
                     checked={l.done}
-                    disabled={isDone}
-                    onChange={(e) => patchLine(l, { done: e.target.checked })}
+                    disabled={isDone || !!(l.restock_item && l.added_to_inventory)}
+                    onChange={(e) =>
+                      e.target.checked && canRefill(l) ? setRefillFor(l) : patchLine(l, { done: e.target.checked })
+                    }
                   />
                   <button
                     type="button"
@@ -761,7 +768,11 @@ export default function PlanPage() {
                     {parent && <div className="mt-0.5 text-xs text-slate-500">Extra for {parent.item_code ?? parent.name}</div>}
                     <div className="mt-0.5 text-xs text-slate-500">
                       {l.est_rate !== null ? `${money(l.line_cost)} total` : "No price yet"}
-                      {l.added_to_inventory && <span className="ml-2 text-emerald-700">Added to inventory</span>}
+                      {l.added_to_inventory ? (
+                        <span className="ml-2 text-emerald-700">{l.restock_item ? "Added to stock" : "Added to inventory"}</span>
+                      ) : (
+                        l.restock && <span className="ml-2">Refills {l.restock.code}</span>
+                      )}
                     </div>
                   </div>
 
@@ -778,6 +789,7 @@ export default function PlanPage() {
                       />
                       <select
                         aria-label={`Unit of ${l.name}`}
+                        disabled={!!l.restock_item}
                         className={`${field} py-1`}
                         value={draft.unit}
                         onChange={(e) => setDraft({ ...draft, unit: e.target.value as Unit })}
@@ -811,16 +823,23 @@ export default function PlanPage() {
                         {qtyText(l.qty, l.unit)}
                         {l.est_rate !== null && ` · ${money(l.est_rate)}/${unitShort(l.unit) || "unit"}`}
                       </span>
-                      {l.done && !l.added_to_inventory && !isDone && editableProjects.length > 0 && (
+                      {l.done && !isDone && canRefill(l) && (
+                        <button className={ghostBtn} onClick={() => setRefillFor(l)}>
+                          Add refill
+                        </button>
+                      )}
+                      {l.done && !l.added_to_inventory && !l.restock && !isDone && editableProjects.length > 0 && (
                         <button className={ghostBtn} onClick={() => setAddInvLine(l)}>
                           Add to inventory
                         </button>
                       )}
                       {!isDone && (
                         <>
-                          <button className={ghostBtn} onClick={() => startEdit(l)}>
-                            Edit
-                          </button>
+                          {!(l.restock_item && l.added_to_inventory) && (
+                            <button className={ghostBtn} onClick={() => startEdit(l)}>
+                              Edit
+                            </button>
+                          )}
                           <button className="text-rose-700 underline" onClick={() => removeLine(l)}>
                             Remove
                           </button>
@@ -873,10 +892,33 @@ export default function PlanPage() {
         />
       )}
 
+      {refillFor && (
+        <RefillDialog
+          key={refillFor.id}
+          line={refillFor}
+          onDone={(msg) => {
+            setRefillFor(null);
+            setNotice(msg);
+            refresh().catch(() => undefined);
+            setItemsTick((t) => t + 1);
+          }}
+          onTickOnly={
+            refillFor.done
+              ? undefined
+              : () => {
+                  patchLine(refillFor, { done: true });
+                  setRefillFor(null);
+                }
+          }
+          onClose={() => setRefillFor(null)}
+        />
+      )}
+
       {finishOpen && (
         <FinishDialog
           editableProjects={editableProjects}
           boughtCount={buying.filter((l) => l.done && !l.added_to_inventory).length}
+          refillCount={buying.filter((l) => l.done && !l.added_to_inventory && l.restock).length}
           unboughtCount={buying.filter((l) => !l.done).length}
           onFinish={finish}
           onClose={() => setFinishOpen(false)}

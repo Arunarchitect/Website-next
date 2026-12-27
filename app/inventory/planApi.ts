@@ -6,6 +6,8 @@ import {
   createItem,
   createLocation,
   createSubCategory,
+  listCategories,
+  listLocations,
   type Category,
   type Item,
   type ItemInput,
@@ -30,6 +32,22 @@ export const PLAN_STATUSES = [
 export type PlanKind = (typeof KINDS)[number]["value"];
 export type PlanStatus = (typeof PLAN_STATUSES)[number]["value"];
 
+/** Written in the notes of lines that come from the kitchen, so a new thing is
+ * offered as a daily consumable when it is added to the inventory. */
+export const KITCHEN_NOTE = "From Kitchen";
+
+/** The item that a shopping line refills once it is bought. */
+export interface Restock {
+  id: number;
+  code: string;
+  project: number;
+  project_name: string;
+  is_consumable: boolean;
+  shelf_life_days: number | null;
+  rate: string | null;
+  qty_have: string;
+}
+
 export interface PlanLine {
   id: number;
   plan: number;
@@ -43,6 +61,8 @@ export interface PlanLine {
   important: boolean; // BUY lines only: buy this first (priority)
   notes: string;
   added_to_inventory: number | null;
+  restock_item: number | null; // BUY lines: buying this refills that item
+  restock: Restock | null; // read-only details of it
   item_code: string | null;
   item_qty_have: string | null;
   item_project: number | null;
@@ -109,6 +129,8 @@ export const addBuyLine = async (
     est_rate: number | string | null;
     for_line?: number;
     important?: boolean;
+    restock_item?: number;
+    notes?: string;
   }
 ): Promise<PlanLine> => (await apiClient.post("/inventory/plan-lines/", { plan, ...d })).data;
 
@@ -121,6 +143,12 @@ export const deleteLine = async (id: number): Promise<void> => {
   await apiClient.delete(`/inventory/plan-lines/${id}/`);
 };
 
+/** A shopping line was bought: adds the refill to its item and ticks the line. */
+export const refillLine = async (
+  id: number,
+  d: { qty_bought: string; price_paid: string | null; bought_on: string; expiry: string | null; shop: string }
+): Promise<PlanLine> => (await apiClient.post(`/inventory/plan-lines/${id}/refill/`, d)).data;
+
 /** After a bought line is added to inventory. Pass the new item's id, or
  * increase_stock for a shortfall line (adds to the original item instead). */
 export const linkItem = async (
@@ -130,14 +158,17 @@ export const linkItem = async (
   await apiClient.post(`/inventory/plan-lines/${id}/link-item/`, body);
 };
 
-/** Creates an inventory item, finding or creating the typed location /
- * category / subcategory first (same rules as the inventory page). */
-export async function createItemWithNames(
-  values: ItemInput,
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Turns the typed location / category / subcategory into ids, creating what is
+ * missing. Lists are re-fetched before anything is created, so a retry after a
+ * half-finished save reuses what the first attempt already made. */
+export async function resolveNames(
+  project: number,
   names: SaveNames,
   locations: Location[],
   categories: Category[]
-): Promise<Item> {
+): Promise<{ location: number | null; category: number | null; subcategory: number | null }> {
   const lname = names.location.trim();
   const cname = names.category.trim();
   const sname = names.subcategory.trim();
@@ -145,21 +176,34 @@ export async function createItemWithNames(
 
   let location: number | null = null;
   if (lname) {
-    const found = locations.find((l) => l.name.toLowerCase() === lname.toLowerCase());
-    location = found ? found.id : (await createLocation(values.project, lname)).id;
+    const match = (list: Location[]) => list.find((l) => sameName(l.name, lname));
+    const found = match(locations) ?? match(await listLocations(project));
+    location = found ? found.id : (await createLocation(project, lname)).id;
   }
 
   let category: number | null = null;
   let subcategory: number | null = null;
   if (cname) {
-    const foundCat = categories.find((c) => c.name.toLowerCase() === cname.toLowerCase());
-    category = foundCat ? foundCat.id : (await createCategory(values.project, cname)).id;
-    if (sname) {
-      const foundSub = foundCat?.subcategories.find((s) => s.name.toLowerCase() === sname.toLowerCase());
-      subcategory = foundSub ? foundSub.id : (await createSubCategory(category, sname)).id;
-    }
+    const matchCat = (list: Category[]) => list.find((c) => sameName(c.name, cname));
+    const matchSub = (c?: Category) => c?.subcategories.find((s) => sameName(s.name, sname));
+
+    let cat = matchCat(categories);
+    if (!cat || (sname && !matchSub(cat))) cat = matchCat(await listCategories(project));
+    category = cat ? cat.id : (await createCategory(project, cname)).id;
+    if (sname) subcategory = matchSub(cat)?.id ?? (await createSubCategory(category, sname)).id;
   }
-  return createItem({ ...values, location, category, subcategory });
+  return { location, category, subcategory };
+}
+
+/** Creates an inventory item from the form values and typed names. */
+export async function createItemWithNames(
+  values: ItemInput,
+  names: SaveNames,
+  locations: Location[],
+  categories: Category[]
+): Promise<Item> {
+  const ids = await resolveNames(values.project, names, locations, categories);
+  return createItem({ ...values, ...ids });
 }
 
 // Shared styling (same look as page.tsx)

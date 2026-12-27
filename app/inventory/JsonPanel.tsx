@@ -6,8 +6,40 @@ import {
   getApiErrorMessage,
   type BulkResult,
   type BulkRowResult,
+  type Item,
 } from "./inventoryApi";
-import { parseItemsJson } from "./itemJson";
+import { itemRow, parseItemsJson } from "./itemJson";
+
+interface Diff {
+  field: string;
+  from: string;
+  to: string;
+}
+
+/** Comparable, readable text for any JSON value. Blank and null are the same. */
+const show = (v: unknown): string =>
+  v === null || v === undefined || v === ""
+    ? "(blank)"
+    : Array.isArray(v)
+      ? v.length
+        ? [...v].map(String).sort().join(", ")
+        : "(blank)"
+      : String(v).trim();
+
+const NUMERIC = new Set(["qty_have", "qty_needed", "rate", "use_qty"]);
+
+/** Old and new value of every field that the pasted row would change. */
+function diffRow(current: Item | undefined, pasted: unknown): Diff[] {
+  if (!current || !pasted || typeof pasted !== "object") return [];
+  const before = itemRow(current) as Record<string, unknown>;
+  return Object.entries(pasted as Record<string, unknown>)
+    .filter(([field]) => field in before && field !== "code")
+    .map(([field, value]) => {
+      const numeric = NUMERIC.has(field) && value !== null && value !== "";
+      return { field, from: show(before[field]), to: show(numeric ? Number(value) : value) };
+    })
+    .filter((d) => (d.field === "color" ? d.from.toUpperCase() !== d.to.toUpperCase() : d.from !== d.to));
+}
 
 const badge: Record<BulkRowResult["status"], string> = {
   create: "bg-emerald-100 text-emerald-900",
@@ -25,13 +57,15 @@ const badgeLabel: Record<BulkRowResult["status"], string> = {
 
 interface Props {
   projectId: number;
+  items: Item[]; // current inventory, to show old and new values
   onDone: () => Promise<void>;
   onClose: () => void;
 }
 
-export default function JsonPanel({ projectId, onDone, onClose }: Props) {
+export default function JsonPanel({ projectId, items: currentItems, onDone, onClose }: Props) {
   const [text, setText] = useState("");
   const [result, setResult] = useState<BulkResult | null>(null);
+  const [diffs, setDiffs] = useState<Record<number, Diff[]>>({});
   const [checkedText, setCheckedText] = useState<string | null>(null);
   const [applied, setApplied] = useState<BulkResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,6 +92,14 @@ export default function JsonPanel({ projectId, onDone, onClose }: Props) {
     setBusy(true);
     try {
       const r = await bulkItems(projectId, items, true);
+      const bySeq = new Map(currentItems.map((i) => [i.seq, i]));
+      setDiffs(
+        Object.fromEntries(
+          r.rows
+            .filter((row) => row.status === "update")
+            .map((row) => [row.index, diffRow(bySeq.get(Number(row.code)), items[row.index])])
+        )
+      );
       setResult(r);
       if (r.ok) setCheckedText(text);
     } catch (e) {
@@ -100,7 +142,7 @@ export default function JsonPanel({ projectId, onDone, onClose }: Props) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4">
-      <div className="my-8 w-full max-w-3xl rounded-lg bg-white p-5 shadow-xl">
+      <div role="dialog" aria-modal="true" aria-label="Paste JSON" className="my-4 w-full max-w-3xl rounded-lg bg-white p-5 shadow-xl">
         <h2 className="text-lg font-semibold text-slate-900">Paste JSON</h2>
         <p className="mt-1 text-sm text-slate-600">
           Paste JSON copied from the table (edited in an AI or by hand) and validate it. Items with a
@@ -158,10 +200,24 @@ export default function JsonPanel({ projectId, onDone, onClose }: Props) {
                       {r.code ? ` · code ${r.code}` : ""}
                     </span>
                     <span className="font-medium text-slate-900">{r.name || "(no name)"}</span>
-                    {r.changes.length > 0 && (
+                    {r.changes.length > 0 && !diffs[r.index]?.length && (
                       <span className="text-xs text-slate-500">changes: {r.changes.join(", ")}</span>
                     )}
                   </div>
+                  {(diffs[r.index]?.length ?? 0) > 0 && (
+                    <dl className="mt-1 space-y-0.5 text-xs">
+                      {diffs[r.index].map((d) => (
+                        <div key={d.field} className="flex flex-wrap gap-x-2">
+                          <dt className="text-slate-500">{d.field.replace(/_/g, " ")}</dt>
+                          <dd className="break-words text-slate-900">
+                            <span className="text-slate-500 line-through">{d.from}</span>
+                            <span aria-label="changes to"> → </span>
+                            <span className="font-medium">{d.to}</span>
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
                   {r.errors.map((m, i) => (
                     <p key={i} className="mt-1 text-xs text-rose-700">
                       {m}

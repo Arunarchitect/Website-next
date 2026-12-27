@@ -10,7 +10,7 @@ import {
 } from "./inventoryApi";
 
 /** One item as it appears in the JSON (shared by Copy JSON and Copy for AI). */
-const itemRow = (i: Item) => ({
+export const itemRow = (i: Item) => ({
   code: i.code,
   name: i.name,
   variant: i.variant,
@@ -26,6 +26,10 @@ const itemRow = (i: Item) => ({
   qty_needed: Number(i.qty_needed),
   rate: i.rate === null ? null : Number(i.rate),
   action: i.action,
+  is_consumable: i.is_consumable,
+  shelf_life_days: i.shelf_life_days,
+  use_qty: i.use_qty === null ? null : Number(i.use_qty),
+  use_every_days: i.use_every_days,
   brand: i.brand,
   purchase_date: i.purchase_date,
   warranty_until: i.warranty_until,
@@ -52,6 +56,7 @@ export function itemsToJson(items: Item[], project: Project): string {
       "color is #RRGGBB or an empty string.",
       "category, subcategory and location are names; new names are created. custodians are names from allowed.custodians.",
       "qty_have, qty_needed and rate are numbers. unit applies to both quantities and the rate.",
+      "is_consumable true means the stock is kept as refills. Changing its qty_have is saved as a recount, and its rate is ignored. A new consumable can also have expiry.",
       "Dates are YYYY-MM-DD or null. cost and gap are calculated and ignored.",
     ],
     items: items.map(itemRow),
@@ -71,6 +76,7 @@ const AI_ITEM_INSTRUCTIONS = [
   "BEFORE adding, search 'items' for the same thing (same name, any variant or brand). If it already exists, change that item (use its code) instead of adding a duplicate. Only add a second row if it is genuinely a different variant, size, brand or colour.",
   "'unit' must be EXACTLY one of allowed.unit. 'status', 'condition' and 'action' must be EXACTLY one of allowed.status, allowed.condition (empty string = not rated) and allowed.action. Do not convert units by changing the unit.",
   "'qty_have' (quantity owned), 'qty_needed' (quantity required) and 'rate' (price for ONE unit in rupees, or null) are numbers, 0 or more.",
+  "'is_consumable' is true for things that get used up and refilled (rice, oil, soap), else false. 'shelf_life_days' is a whole number of days or null. 'use_qty' and 'use_every_days' are the usual use of a consumable (0.5 and 3 = half a unit every 3 days); give both or set both to null. For an existing consumable, changing 'qty_have' means the stock was counted again; never change its 'rate'. For a NEW consumable you may add 'expiry' (\"YYYY-MM-DD\") for what was just bought.",
   "'color' is \"#RRGGBB\" (for example \"#FF0000\") or an empty string. Never a colour name.",
   "'category', 'subcategory' and 'location' are names. Reuse the names in 'existing.categories' and 'existing.locations' EXACTLY (spelling and case) so no near-duplicate is created. A new name is created automatically, so only use one when nothing existing fits. A subcategory needs a category.",
   "'custodians' is a list of names taken EXACTLY from allowed.custodians. An empty list means unassigned. Never invent a person.",

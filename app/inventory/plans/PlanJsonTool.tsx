@@ -734,10 +734,19 @@ export default function PlanJsonTool({
           {result?.ok && (
             <div className="rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
               <div className="font-semibold">✓ Valid. {result.summary}</div>
+              {(result.ops?.removeLines.length ?? 0) > 0 && (
+                <p role="alert" className="mt-1 rounded border border-rose-200 bg-rose-50 px-2 py-1 font-semibold text-rose-800">
+                  {result.ops!.removeLines.length} line{result.ops!.removeLines.length === 1 ? "" : "s"} will be deleted from this
+                  plan, because the pasted JSON leaves {result.ops!.removeLines.length === 1 ? "it" : "them"} out. Top-up lines
+                  of a deleted Taking line go too.
+                </p>
+              )}
               {result.changes.length > 0 && (
                 <ul className="mt-1 max-h-48 list-inside list-disc overflow-y-auto">
                   {result.changes.map((c, i) => (
-                    <li key={i}>{c}</li>
+                    <li key={i} className={/^(Taking|To buy) · remove /.test(c) ? "font-medium text-rose-700" : ""}>
+                      {c}
+                    </li>
                   ))}
                 </ul>
               )}

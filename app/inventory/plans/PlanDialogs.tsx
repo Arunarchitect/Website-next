@@ -14,7 +14,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4">
-      <div className="my-16 w-full max-w-md rounded-lg bg-white p-5 shadow-xl">
+      <div role="dialog" aria-modal="true" aria-label={title} className="my-4 w-full max-w-md rounded-lg bg-white p-5 shadow-xl sm:my-16">
         <h2 className="mb-4 text-lg font-semibold text-slate-900">{title}</h2>
         {children}
       </div>
@@ -129,12 +129,14 @@ export function NewPlanDialog({
 export function FinishDialog({
   editableProjects,
   boughtCount,
+  refillCount,
   unboughtCount,
   onFinish,
   onClose,
 }: {
   editableProjects: Project[];
   boughtCount: number;
+  refillCount: number; // of the bought ones, how many refill an item that exists
   unboughtCount: number;
   onFinish: (o: { project: number | null; deleteUnbought: boolean }) => Promise<void>;
   onClose: () => void;
@@ -168,6 +170,12 @@ export function FinishDialog({
               <input type="checkbox" checked={addToInv} disabled={!canAdd} onChange={(e) => setAddToInv(e.target.checked)} />
               Add the {boughtCount} bought item{boughtCount === 1 ? "" : "s"} to inventory (name, quantity and price only)
             </label>
+            {refillCount > 0 && (
+              <p className="mt-1 text-xs text-slate-600">
+                {refillCount} of them refill{refillCount === 1 ? "s" : ""} something you already have, at the estimated price and
+                usual shelf life. For the real price and expiry, cancel and use Add refill on the line.
+              </p>
+            )}
             {editableProjects.length === 0 && (
               <p className="mt-1 text-xs text-slate-500">You can’t edit any inventory, so bought items can’t be added.</p>
             )}

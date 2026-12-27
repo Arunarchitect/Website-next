@@ -16,7 +16,7 @@ import {
   type Location,
   type Project,
 } from "../inventoryApi";
-import { createItemWithNames, field, ghostBtn, linkItem, primaryBtn, type PlanLine } from "../planApi";
+import { KITCHEN_NOTE, createItemWithNames, field, ghostBtn, linkItem, primaryBtn, type PlanLine } from "../planApi";
 import { Modal } from "./PlanDialogs";
 
 export default function AddToInventoryFlow({
@@ -76,7 +76,7 @@ export default function AddToInventoryFlow({
         members={project.members}
         locations={data.locations}
         categories={data.categories}
-        prefill={{ name: line.name, unit: line.unit, qty_have: line.qty, rate: line.est_rate }}
+        prefill={{ name: line.name, unit: line.unit, qty_have: line.qty, rate: line.est_rate, is_consumable: line.notes === KITCHEN_NOTE }}
         title="Add to inventory"
         submitLabel="Add to inventory"
         onSave={async (values, names) => {

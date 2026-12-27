@@ -14,6 +14,12 @@ event checklists, and can pull items from any organisation the user belongs to.
 |---|---|
 | `inventoryApi.ts` | **Exported** `apiClient` (same setup as `productApi.ts`), types, fixed choices (`STATUSES`, `CONDITIONS`, `ACTIONS`, `UNITS`), all inventory API calls, helpers (`money`, `fmtQty`, `unitShort`, `labelOf`), `getApiErrorMessage` |
 | `page.tsx` | Inventory screen: organisation/project pickers, **Plans** button, view buttons, filters, table, inline condition, opens the dialogs |
+| `ItemList.tsx` | Table (wide screens) or cards (small screens), memoised rows |
+| `FilterCharts.tsx` | Category, custodian and condition bars. Clicking a bar sets that filter |
+| `itemView.ts` | Pure helpers: sorting, `passes()` (filtering), `chartBars()`, default project |
+| `StockDialog.tsx` | Stock of one consumable: refill, recount, use, throw away, refills, prices, history |
+| `UsageFields.tsx` | "0.5 kg every 3 days" inputs, used by the item form and stock dialog |
+| `UsageDialog.tsx` | Confirms what was really used, for every item that is due |
 | `ItemForm.tsx` | Add/edit dialog. Category, subcategory and location are typed or picked, created on save. Color, unit, decimal quantities. Optional `prefill`, `title`, `submitLabel` props (used by plans) |
 | `ColorField.tsx` | Standard color swatches, custom picker, hex readout, clear. Exports `COLOR_PRESETS` and `colorName` |
 | `CategoryManager.tsx` | Dialog to add, rename and delete categories and their subcategories |
@@ -22,9 +28,15 @@ event checklists, and can pull items from any organisation the user belongs to.
 | `JsonPanel.tsx` | Paste JSON dialog: validate (dry run), review per-item results, apply |
 | `itemJson.ts` | `itemsToJson` (copy), `parseItemsJson` (paste), `copyText` (clipboard) |
 | `planApi.ts` | Plan types, `KINDS`, `PLAN_STATUSES`, all plan API calls, `createItemWithNames`, shared style strings (`field`, `ghostBtn`, `primaryBtn`) |
+| `kitchen/page.tsx` | Kitchen: dishes with Ready / Missing, stock by expiry, running out |
+| `kitchen/kitchenApi.ts` | Dish calls, unit conversion, `viewDish()` (can it be made), `cookLines()`, AI JSON |
+| `kitchen/DishForm.tsx`, `CookDialog.tsx`, `DishImport.tsx`, `ui.tsx` | Add / edit a dish, "Cooked it", paste dishes, shared dialog look |
 | `plans/page.tsx` | Plans list: cards with progress, New plan, Delete |
 | `plans/[id]/page.tsx` | One plan: pick from inventory (left), Taking and To buy checklist (right), Finish |
+| `plans/PlanJsonTool.tsx` | Copy plan for AI, paste plan JSON: validate, list changes (deletions in red), apply |
 | `plans/PlanDialogs.tsx` | `Modal`, `NewPlanDialog`, `FinishDialog`, `ConfirmDialog` |
+| `plans/RefillDialog.tsx` | A shopping line was bought: refill its item (price, expiry) and tick the line |
+| `kitchen/ShoppingDialog.tsx` | Puts missing or low things on a plan's To buy list |
 | `plans/AddToInventoryFlow.tsx` | Confirm, then the item form, for turning a bought line into a real item |
 
 Styling is Tailwind utilities only. There is no CSS file. The `[id]` folder name
@@ -49,14 +61,19 @@ request fails.
 
 | Concern | State |
 |---|---|
-| Projects | `orgId`, `projects`, `projectId`, derived `project`, `canEdit` |
+| Projects | `projects`, `projectId`, derived `project`, `orgId`, `canEdit` |
 | Data | `items`, `locations`, `categories`, `loading`, `error` |
-| View | `tab` (all / unrated / attention / lacking) |
-| Filters | `search`, `categoryId`, `subcategoryId`, `custodian`, `locationId` |
+| View and filters | `filters` (tab, search, category, subcategory, custodian, condition, location), `status` (empty = everything except Disposed) |
+| Charts | `metric` (bars show item count or cost) |
+| Sorting | `sort` (`null` = server order) |
 | Dialogs | `formOpen` + `editing`, `importOpen`, `jsonOpen`, `categoriesOpen`, `custodianItem` |
 | Selection | `selected` (set of item ids), `notice` (3 s confirmation banner) |
 
-Switching project resets every filter and the view. The organisation picker
+Switching project clears the old rows, resets every filter and the view, and ignores
+late responses for the previous project. The page opens on the organisation with the most
+items and its fullest project (`item_count` from `my-projects/`), unless the URL has
+`?project=`, which keeps the choice on refresh. Disposed items are left out of the counts, totals and list unless
+the Status filter asks for them. The organisation picker
 shows only when the user belongs to more than one organisation.
 
 The header shows **Plans** to everyone (including read-only users), then, for
@@ -86,6 +103,25 @@ The four view buttons double as counters:
   label ("Rate (₹ per kg)"). Changing the unit does not convert the numbers.
 - Plan lines use the same units and helpers.
 
+### Consumables
+
+Items with `is_consumable` (rice, oil, soap) keep their stock as refills on the
+server. `qty_have`, `rate`, `cost` and `next_expiry` are calculated there.
+
+- Click the quantity in the list to open `StockDialog`. Each change returns the
+  whole stock, and `replaceItem` in `page.tsx` puts the fresh item in the list.
+- `ItemForm` shows quantity as read-only for them and leaves `qty_have` and `rate`
+  out of the request, so saving never undoes someone else's refill.
+- Tabs: **Consumables**, and **Expiring** (expired or within `SOON_DAYS`, 7). Both
+  sort by expiry unless another sort is chosen.
+- **Usual use** (`use_qty` every `use_every_days`): `usageInfo()` in `itemView.ts`
+  works out the periods passed since `use_since`, the estimated stock left and the
+  run-out date. The list shows the estimate as `≈1.5` until someone confirms it.
+  Nothing is saved, and no background job runs, before the user confirms in
+  `UsageDialog` (used or left can be overridden).
+- `expiryInfo()` in `itemView.ts` makes the "Expires in 5 days" text.
+- They have no condition, so they are left out of "Not rated".
+
 ---
 
 ## 4. Color
@@ -102,8 +138,17 @@ The four view buttons double as counters:
 
 ## 4b. Table columns and selection
 
-Columns: select, Code, Item, Color, Category, Location, Custodians, Condition,
-Have / need, Unit, Rate, Cost, Action, buttons.
+The page fills the window: `FULL_WIDTH_CSS` in `page.tsx` lifts the root layout's
+`max-w-7xl` box for this screen only, and `--chrome` holds the height of the site
+header and footer. Dialogs are loaded with `next/dynamic` when first opened.
+
+Each chart counts items with every other filter applied but not its own, so the
+other bars stay visible for switching. The subcategory bars open under the chosen
+category.
+
+Columns: select, Code, Item (variant, brand), Color, Category, Location, Custodians,
+Condition, Have / need with unit (▼ = short by), Cost, Status with action, buttons.
+Below the `lg` width the same cells are shown as cards.
 
 - The header checkbox selects or clears every row currently shown (after
   filters). Selection resets when the project changes and drops ids that no
@@ -140,10 +185,9 @@ There is no category list in the code. They come from the API, per project.
 - **While adding or editing an item**, type in Category and Subcategory. A
   matching name (case-insensitive) is reused, anything else is created on save.
   The subcategory field is disabled until a category is typed.
-- **`handleSave` in `page.tsx`** does the find-or-create (location, category,
-  subcategory), then sends ids to the API. `createItemWithNames` in
-  `planApi.ts` is a copy of the same logic for the plans flow. **If you change
-  one, change both.**
+- **`resolveNames` in `planApi.ts`** does the find-or-create (location, category,
+  subcategory) for both the inventory page and the plans flow. It re-fetches the
+  lists before creating, so retrying a failed save is safe.
 - **Categories dialog** (editors only) renames and deletes. Renaming keeps items
   attached. Delete warns how many items lose their category or subcategory.
 - **Filters**: the subcategory dropdown appears once a category is chosen.
@@ -191,14 +235,15 @@ Headers are matched case-insensitively and everything else is ignored:
 | Quantity, Qty, Qty have | qty_have |
 | Qty needed | qty_needed |
 | Unit, UOM, Unit of measure | unit |
+| Rate | rate |
 | Remarks | remarks |
 
 - Unit accepts the code or a common word (kg, g, m, sqm, litre, nos, pcs ...).
   Blank or unknown becomes count.
 - Rows with no quantity import as 1. Quantities may have decimals.
-- The parser splits on the delimiter and does not handle quoted commas. Use the
-  tab-separated paste from a spreadsheet for messy data. Rows with an empty name
-  are dropped before sending.
+- Quoted cells may contain commas, line breaks and doubled quotes. A preview shows
+  the rows, ignored columns and quantities that are not numbers. Rows with an empty
+  name are dropped before sending.
 
 ---
 
@@ -288,6 +333,26 @@ optimistically and then refresh. Quantity boxes save on blur.
 
 ---
 
+## 8b. Kitchen (`/inventory/kitchen`)
+
+- Works out what can be cooked in the browser, from the items and dishes of one
+  project. Only **consumables** count as ingredients.
+- An ingredient is linked to an item, and also matches other items with the same
+  name (two brands of rice count together). Without a link it is found by name.
+- `usable()` is what counts as available: the stock, less anything expired, less
+  usual use that is due but not confirmed.
+- Quantities are scaled from the dish's servings to "Cooking for N people". g/kg,
+  ml/L and mm/cm/m convert; other units must match (`SCALE` mirrors `UNIT_GROUPS`).
+- **Cooked it** proposes the deduction. Items with a usual use start unticked, so
+  the same rice is not counted twice.
+- **Add to To buy** (`ShoppingDialog.tsx`) puts what is running out, or what a dish is
+  missing, on an open plan ("Shopping list" by default, created when needed). Lines
+  for an existing item carry `restock_item`. Ticking one on the plan opens
+  `plans/RefillDialog.tsx`, which adds the refill with its price and expiry.
+- **Copy for AI** / **Paste dishes** exchange `modelflick-dishes` JSON.
+
+---
+
 ## 9. Conventions
 
 - `inventoryApi.ts` copies the client setup from `productApi.ts`:
@@ -329,8 +394,8 @@ Add it to `COLOR_PRESETS` in `ColorField.tsx` and to `COLOR_NAMES` in
 
 **A new filter**
 
-Add state in `page.tsx`, a control in the filter row, a line in the `visible`
-memo, and reset it in the project-change effect.
+Add it to `Filters`, `NO_FILTERS` and `passes()` in `itemView.ts`, then add a
+control in `page.tsx` or a chart in `chartBars()` and `FilterCharts.tsx`.
 
 **A new plan field**
 
