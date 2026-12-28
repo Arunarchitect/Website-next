@@ -459,7 +459,7 @@ export function StoreyTable({ s, calc, onShow }: { s: Settings; calc: Calc; onSh
   const F = fmt(s.unit);
   const B = calc.building;
   return (
-    <table className="st-table">
+    <div className="st-x"><table className="st-table st-levels">
       <thead>
         <tr>
           <th>Level</th>
@@ -500,21 +500,25 @@ export function StoreyTable({ s, calc, onShow }: { s: Settings; calc: Calc; onSh
           <td />
         </tr>
       </tfoot>
-    </table>
+    </table></div>
   );
 }
 
-type SortKey = "name" | "storey" | "zone" | "area" | "volume";
-export function SpaceTable({ data, s, calc, onShow, fileName }: { data: StatsData; s: Settings; calc: Calc; onShow: ShowFn; fileName: string }) {
+type SortKey = "name" | "storey" | "zone" | "area" | "volume" | "rate" | "cost";
+export function SpaceTable({ data, s, calc, onShow, fileName, showCost }: { data: StatsData; s: Settings; calc: Calc; onShow: ShowFn; fileName: string; showCost?: boolean }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<{ k: SortKey; up: boolean }>({ k: "area", up: false });
   const [picked, setPicked] = useState<number | null>(null);
   const f = s.filters;
   const order = data.storeys.map((x) => x.name);
+  const costs = calc.cost.spaces;
+  const withCost = !!showCost && calc.cost.hasRate;
+  const ru = s.cost.rateUnit;
+  const rateOf = (r: SpaceRow) => (costs.get(r.id)?.rate ?? NaN) / AREA_K[ru]; // per rate unit
   const rows = useMemo(() => {
     const q = query.toLowerCase();
     const g = (r: SpaceRow) =>
-      sort.k === "area" ? areaOf(r, f.basis) : sort.k === "volume" ? volOf(r, f.basis) : sort.k === "storey" ? order.indexOf(r.storey) : sort.k === "zone" ? zonesOf(r, f.scheme)[0] : r.name;
+      sort.k === "area" ? areaOf(r, f.basis) : sort.k === "volume" ? volOf(r, f.basis) : sort.k === "storey" ? order.indexOf(r.storey) : sort.k === "zone" ? zonesOf(r, f.scheme)[0] : sort.k === "rate" || sort.k === "cost" ? costs.get(r.id)?.[sort.k] ?? -1 : r.name;
     return calc.rows
       .filter((r) => !q || `${r.name} ${r.longName} ${r.storey} ${zonesOf(r, f.scheme).join(" ")}`.toLowerCase().includes(q))
       .sort((p, q2) => {
@@ -522,7 +526,7 @@ export function SpaceTable({ data, s, calc, onShow, fileName }: { data: StatsDat
         const c = typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true });
         return sort.up ? c : -c;
       });
-  }, [calc.rows, query, sort, f.basis, f.scheme, order]);
+  }, [calc.rows, costs, query, sort, f.basis, f.scheme, order]);
   const th = (k: SortKey, label: string, right = false) => (
     <th className={right ? "r" : ""} onClick={() => setSort({ k, up: sort.k === k ? !sort.up : !right })}>
       {label}
@@ -541,8 +545,8 @@ export function SpaceTable({ data, s, calc, onShow, fileName }: { data: StatsDat
           className="st-btn"
           onClick={() =>
             downloadCsv(`${fileName.replace(/\.ifc$/i, "")} spaces.csv`, [
-              ["Space", "Long name", "Level", f.scheme || "Zone", "Type", `Area (${AU[s.unit]})`, `Volume (${VU[s.unit]})`, "Height (m)"],
-              ...rows.map((r) => [r.name, r.longName, r.storey, zonesOf(r, f.scheme).join("; "), r.predefined, areaOf(r, f.basis) * AREA_K[s.unit], volOf(r, f.basis) * VOL_K[s.unit], r.height]),
+              ["Space", "Long name", "Level", f.scheme || "Zone", "Type", `Area (${AU[s.unit]})`, `Volume (${VU[s.unit]})`, "Height (m)", ...(withCost ? [`Rate (${s.cost.currency}/${AU[ru]})`, `Cost (${s.cost.currency})`] : [])],
+              ...rows.map((r) => [r.name, r.longName, r.storey, zonesOf(r, f.scheme).join("; "), r.predefined, areaOf(r, f.basis) * AREA_K[s.unit], volOf(r, f.basis) * VOL_K[s.unit], r.height, ...(withCost ? (costs.has(r.id) ? [rateOf(r), costs.get(r.id)!.cost] : ["", ""]) : [])]),
             ])
           }
         >
@@ -550,7 +554,7 @@ export function SpaceTable({ data, s, calc, onShow, fileName }: { data: StatsDat
         </button>
       </div>
       <div className="st-scroll">
-        <table className="st-table st-spaces">
+        <table className={`st-table st-spaces ${withCost ? "cost" : ""}`}>
           <thead>
             <tr>
               {th("name", "Space")}
@@ -558,6 +562,8 @@ export function SpaceTable({ data, s, calc, onShow, fileName }: { data: StatsDat
               {th("zone", "Zone")}
               {th("area", AU[s.unit], true)}
               {th("volume", VU[s.unit], true)}
+              {withCost && th("rate", `${s.cost.currency}/${AU[ru]}`, true)}
+              {withCost && th("cost", "Cost", true)}
               <th />
             </tr>
           </thead>
@@ -570,6 +576,10 @@ export function SpaceTable({ data, s, calc, onShow, fileName }: { data: StatsDat
                     {r.name}
                     {r.estimated ? " ≈" : ""}
                     {r.demolished ? " ✕" : ""}
+                    <small className="st-sub">
+                      {r.storey} · {z.join(", ")}
+                      {withCost && Number.isFinite(rateOf(r)) ? ` · ${s.cost.currency}${num(rateOf(r), 0)}/${AU[ru]}` : ""}
+                    </small>
                   </td>
                   <td>{r.storey}</td>
                   <td>
@@ -578,6 +588,8 @@ export function SpaceTable({ data, s, calc, onShow, fileName }: { data: StatsDat
                   </td>
                   <td className="r">{num(areaOf(r, f.basis) * AREA_K[s.unit])}</td>
                   <td className="r">{num(volOf(r, f.basis) * VOL_K[s.unit], 0)}</td>
+                  {withCost && <td className="r">{num(rateOf(r), 0)}</td>}
+                  {withCost && <td className="r">{costs.has(r.id) ? money(costs.get(r.id)!.cost, s.cost.currency) : "–"}</td>}
                   <td className="r">
                     <button
                       className="st-icon"
@@ -604,7 +616,7 @@ export function ZoneTable({ s, calc, fileName }: { s: Settings; calc: Calc; file
   const F = fmt(s.unit);
   return (
     <>
-      <table className="st-table">
+      <div className="st-x"><table className="st-table st-levels">
         <thead>
           <tr>
             <th>{s.filters.scheme || "Zone"}</th>
@@ -637,7 +649,7 @@ export function ZoneTable({ s, calc, fileName }: { s: Settings; calc: Calc; file
             <td className="r">{F.V(calc.total.volume)}</td>
           </tr>
         </tfoot>
-      </table>
+      </table></div>
       <div className="st-line end">
         {calc.zoneLines.reduce((t, l) => t + l.area, 0) > calc.total.area + 0.01 && (
           <small className="st-note">Some spaces sit in two zones of this scheme, so rows add up to more than the total.</small>
@@ -703,6 +715,20 @@ export function CostBlock({ s, calc, patchC, tip }: { s: Settings; calc: Calc; p
         </label>
       </div>
 
+      {C.inModel > 0 && (
+        <div className="st-line">
+          <label className="st-check" title="MF_SpaceCost.RatePerSqFt on each IfcSpace, set in Bonsai">
+            <input type="checkbox" checked={c.modelRates} onChange={(e) => patchC({ modelRates: e.target.checked })} />
+            Use the rates in the model ({C.inModel} of {calc.rows.length} spaces)
+          </label>
+          {c.modelRates && Object.values(c.zoneRates).some((v) => Number.isFinite(val(v))) && (
+            <button className="st-btn" title="Rates typed below replace the ones in the model" onClick={() => patchC({ zoneRates: {} })}>
+              Clear typed rates
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="st-crows">
         <div className="st-crow head">
           <span>{s.filters.scheme || "Zone"}</span>
@@ -725,7 +751,7 @@ export function CostBlock({ s, calc, patchC, tip }: { s: Settings; calc: Calc; p
                 className="st-in zr"
                 inputMode="decimal"
                 aria-label={`Rate for ${l.zone}`}
-                placeholder={c.rate || "rate"}
+                placeholder={Number.isFinite(l.rate) ? num(perUnit(l.rate), 0) : c.rate || "rate"}
                 value={c.zoneRates[l.zone] ?? ""}
                 onChange={(e) => patchC({ zoneRates: { ...c.zoneRates, [l.zone]: e.target.value } })}
               />
@@ -750,6 +776,7 @@ export function CostBlock({ s, calc, patchC, tip }: { s: Settings; calc: Calc; p
         <Tile label={`Average per ${AU[s.unit]}`} value={C.costArea > 0 ? money(C.total / (C.costArea * AREA_K[s.unit]), c.currency) : "–"} />
       </div>
       {!C.hasRate && <small className="st-note">Enter a default rate, or a rate for each zone. Set a zone to 0 to leave it out.</small>}
+      {C.hasRate && C.unrated > 0 && <small className="st-note">{C.unrated} spaces have no rate and are not in the cost.</small>}
       <small className="st-note">Rough order of cost only. Uses the current level and zone filters.</small>
     </div>
   );

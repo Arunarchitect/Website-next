@@ -103,6 +103,18 @@ Open the printed address plus the viewer route. If the page doesn't respond, add
 - Saved photos include the selection highlight. Labels and measurements are included unless the Labels button is off.
 - The whole IFC is held in memory and read again for drawing cameras.
 
+## Fast loading
+
+- The Django `ifc` app keeps a gzip copy beside each model (`<file>.ifc.gz`) and sends that; the browser unpacks it. Made on upload, or on first open for older models. See `ifc/compressed.py`.
+- The browser keeps the last download and asks the server each time whether it is still current (`ETag`). Access is checked on every open; an unchanged model is not sent again.
+- `page.tsx` loads the viewer code and 3D engine while the model downloads (`warmUp`).
+
+## Cost rates in the model
+
+Each `IfcSpace` can hold its own rate: property set `MF_SpaceCost`, property `RatePerSqFt` (number, currency per sq.ft). The cost estimate uses, in this order: a rate typed for the zone, the rate of the space, the default rate. `WorkType` (New, Renovation, Civil structure only) is only a label. The names are `RATE_SET` and `RATE_PROP` in `stats.ts`.
+
+Opening the dashboard from the viewer (and back) hands over the open file (`fileStore.ts`), so nothing is downloaded again. `download.ts` is the download both pages share. On a device without WebGPU the dashboard still shows areas and costs, without the 3D window.
+
 ## Backend plan (not built)
 
 - Upload the `.ifc` file only, not the Bonsai project folder.

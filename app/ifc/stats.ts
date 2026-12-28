@@ -8,6 +8,9 @@ import type { Box } from "./ifc-utils";
 
 export const SITE = "Site";
 export const UNZONED = "Unzoned";
+// Cost rate of a space, set in Bonsai: property set and property (₹ or other currency per sq.ft).
+export const RATE_SET = "MF_SpaceCost";
+export const RATE_PROP = "RatePerSqFt";
 export const NO_SCHEME = "Zones"; // zones without an ObjectType
 
 export type SpaceRow = {
@@ -26,6 +29,7 @@ export type SpaceRow = {
   height: number;
   zones: Record<string, string[]>; // scheme -> zone names
   demolished: boolean;
+  rate: number; // cost per m² from the model (MF_SpaceCost.RatePerSqFt), NaN when it has none
   estimated: boolean; // area or volume taken from the bounding box, not from quantities
 };
 export type StoreyRow = { id: number; name: string; elevation: number };
@@ -218,6 +222,7 @@ export function readStats(
       height: Number.isFinite(h) ? h : 0,
       zones: spaceZones.get(id) ?? {},
       demolished: demolishedIds.has(id),
+      rate: (q.get(RATE_SET)?.get(RATE_PROP) ?? NaN) * AREA_K.ft,
       estimated,
     });
   });
@@ -358,6 +363,7 @@ export type Settings = {
     grossUp: string; // % added to net area for walls + circulation (not on site spaces)
     extra: string; // % on top: contingency, GST, fees
     zoneRates: Record<string, string>;
+    modelRates: boolean; // use the rate stored in each space
   };
 };
 
@@ -371,7 +377,7 @@ export function defaultSettings(d: StatsData): Settings {
     coverageStorey: d.storeys.find((s) => s.name !== SITE)?.name ?? "",
     ecs: "25",
     limits: { coverage: "", far: "" },
-    cost: { currency: "₹", rate: "", rateUnit: "ft", grossUp: "0", extra: "0", zoneRates: {} },
+    cost: { currency: "₹", rate: "", rateUnit: "ft", grossUp: "0", extra: "0", zoneRates: {}, modelRates: true },
   };
 }
 export function mergeSettings(d: StatsData, saved: Partial<Settings>): Settings {
@@ -396,7 +402,7 @@ export const val = (s: string | undefined) => {
 
 // ---------- Everything the panels show, in m² / m³ ----------
 export type ZoneLine = Group & { color: string; label: string };
-export type CostLine = { zone: string; color: string; area: number; costArea: number; rate: number; cost: number; external: boolean };
+export type CostLine = { zone: string; color: string; area: number; costArea: number; ratedArea: number; rate: number; cost: number; external: boolean };
 
 export function compute(d: StatsData, s: Settings) {
   const f = s.filters;
@@ -444,24 +450,34 @@ export function compute(d: StatsData, s: Settings) {
   const far = siteArea > 0 ? bua.area / siteArea : NaN;
 
   // Cost: per zone (first visible zone of each space), net area grossed up for walls + circulation.
+  // Rate of a space: typed for its zone, else the space's own rate from the model, else the default.
   const toM2 = s.cost.rateUnit === "ft" ? AREA_K.ft : 1; // rate per ft² → per m²
   const baseRate = val(s.cost.rate) * toM2;
   const gross = 1 + (Number.isFinite(val(s.cost.grossUp)) ? val(s.cost.grossUp) : 0) / 100;
   const extra = 1 + (Number.isFinite(val(s.cost.extra)) ? val(s.cost.extra) : 0) / 100;
   const costMap = new Map<string, CostLine>();
+  const spaceCost = new Map<number, { rate: number; cost: number }>(); // per m², before extras
+  let unrated = 0;
   for (const r of rows) {
     const z = firstZone(r);
     const zr = val(s.cost.zoneRates[z]) * toM2;
-    const rate = Number.isFinite(zr) ? zr : baseRate;
+    const own = s.cost.modelRates ? r.rate : NaN;
+    const rate = Number.isFinite(zr) ? zr : Number.isFinite(own) ? own : baseRate;
     const a = areaOf(r, b);
     const ca = r.external ? a : a * gross;
-    const l = costMap.get(z) ?? { zone: z, color: pal.color(z), area: 0, costArea: 0, rate, cost: 0, external: true };
+    const l = costMap.get(z) ?? { zone: z, color: pal.color(z), area: 0, costArea: 0, ratedArea: 0, rate: NaN, cost: 0, external: true };
     l.area += a;
     l.costArea += ca;
-    l.cost += Number.isFinite(rate) ? ca * rate : 0;
+    if (Number.isFinite(rate)) {
+      l.cost += ca * rate;
+      l.ratedArea += ca;
+      spaceCost.set(r.id, { rate, cost: ca * rate });
+    } else unrated++;
     l.external &&= r.external;
     costMap.set(z, l);
   }
+  // Spaces of one zone can have different rates: show the average.
+  costMap.forEach((l) => (l.rate = l.ratedArea > 0 ? l.cost / l.ratedArea : NaN));
   const costLines = [...costMap.values()].sort((p, q) => q.cost - p.cost || q.area - p.area);
   const base = costLines.reduce((t, l) => t + l.cost, 0);
   const costArea = costLines.reduce((t, l) => t + l.costArea, 0);
@@ -470,7 +486,8 @@ export function compute(d: StatsData, s: Settings) {
     b, pal, rows, total, zoneLines, allZones, storeyLines,
     building: { bua, byStorey, footprint, siteArea, coverage, far, parkingArea, extArea, ecs,
       parkingUnits: d.parkedVehicles, parkingEstimate: ecs > 0 ? Math.floor(parkingArea / ecs) : NaN },
-    cost: { lines: costLines, base, total: base * extra, costArea, extra, gross, hasRate: costLines.some((l) => Number.isFinite(l.rate)) },
+    cost: { lines: costLines, base, total: base * extra, costArea, extra, gross, hasRate: costLines.some((l) => Number.isFinite(l.rate)),
+      spaces: spaceCost, unrated, inModel: rows.filter((r) => Number.isFinite(r.rate)).length },
   };
 }
 export type Calc = ReturnType<typeof compute>;

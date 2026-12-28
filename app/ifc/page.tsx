@@ -4,37 +4,12 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { ifcEndpoints } from "./loadModel";
-import { setPendingFile } from "./fileStore";
+import { downloadModel, readWithProgress, warmUp } from "./download";
+import { setPendingFile, takePendingFile } from "./fileStore";
 import "./ifc.css";
 import "./ifc-mobile.css";
 
 const IfcViewer = dynamic(() => import("./IfcViewer"), { ssr: false });
-
-async function fetchWithProgress(
-  url: string,
-  onPct: (p: number | null) => void,
-  init?: RequestInit,
-) {
-  const res = await fetch(url, init);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const total = Number(res.headers.get("content-length")) || 0;
-  const reader = res.body?.getReader();
-  if (!reader || !total) {
-    onPct(null); // size unknown: show an indeterminate bar
-    return res.blob();
-  }
-  const chunks: Uint8Array[] = [];
-  let got = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    got += value.length;
-    onPct((got / total) * 100);
-  }
-  return new Blob(chunks as BlobPart[]);
-}
 
 function IfcPageInner() {
   const sp = useSearchParams();
@@ -54,28 +29,20 @@ function IfcPageInner() {
 
   // Opened from the models list (?model=<id>) or from a guest link (?guest=<code>).
   useEffect(() => {
+    const handed = takePendingFile(model, guest); // coming back from the dashboard
+    if (handed) {
+      open(handed);
+      return;
+    }
     if (!model && !guest) return;
     const ctrl = new AbortController();
     (async () => {
       setError("");
-      setDownload({ pct: 0 });
+      setDownload({ pct: null });
       try {
-        const { metaUrl, fileUrl, init } = ifcEndpoints({ model, guest }, ctrl.signal);
-        const metaRes = await fetch(metaUrl, init);
-        if (!metaRes.ok) {
-          throw new Error(
-            metaRes.status === 404
-              ? "Model not found, or you do not have access."
-              : metaRes.status === 401
-                ? "Sign in to open this model."
-                : "Could not load the model.",
-          );
-        }
-        const meta = (await metaRes.json()) as { name: string };
-        const blob = await fetchWithProgress(fileUrl, (pct) => setDownload({ pct }), init);
+        const next = await downloadModel({ model, guest }, ctrl.signal, (pct) => setDownload({ pct }));
         if (ctrl.signal.aborted) return;
-        const name = /\.ifc$/i.test(meta.name) ? meta.name : `${meta.name}.ifc`;
-        setFile(new File([blob], name));
+        setFile(next);
         setVersion((v) => v + 1);
       } catch (e) {
         if ((e as Error).name !== "AbortError") setError((e as Error).message);
@@ -88,9 +55,10 @@ function IfcPageInner() {
 
   const loadSample = async () => {
     setError("");
-    setDownload({ pct: 0 });
+    setDownload({ pct: null });
+    warmUp();
     try {
-      const blob = await fetchWithProgress("/models/test.ifc", (pct) => setDownload({ pct }));
+      const blob = await readWithProgress(await fetch("/models/test.ifc"), (pct) => setDownload({ pct }));
       open(new File([blob], "test.ifc"));
     } catch {
       setError("Could not download the sample model.");

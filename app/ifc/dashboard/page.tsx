@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { ifcEndpoints } from "../loadModel";
+import { downloadModel } from "../download";
 import { setPendingFile, takePendingFile } from "../fileStore";
 import {
   CostBlock,
@@ -26,7 +26,10 @@ import {
   ZoneTable,
 } from "../StatsBlocks";
 import type { ColorMap } from "../StatsBlocks";
+import { readModel } from "../drawing";
+import { readDemolishedIds } from "../ifc-utils";
 import type { Api } from "../ifc-utils";
+import { readStats } from "../stats";
 import "../ifc.css";
 import "../ifc-mobile.css";
 
@@ -46,8 +49,25 @@ function Card({ title, extra, children, wide }: { title: string; extra?: ReactNo
 
 function Dashboard({ file, version }: { file: File; version: number }) {
   const [api, setApi] = useState<Api | null>(null);
-  const load = useCallback(async () => (api ? await api.stats() : null), [api]);
-  const st = useStats(file.name, api ? load : null);
+  const [no3d, setNo3d] = useState(false); // this device can't show the 3D model
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const gpu = (navigator as unknown as { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
+      const adapter = await gpu?.requestAdapter().catch(() => null);
+      if (live && !adapter) setNo3d(true);
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
+  const load = useCallback(async () => {
+    if (api) return api.stats();
+    // Areas and costs are in the file itself, so they work without the 3D view.
+    const text = await file.text();
+    return readStats(readModel(text), () => null, new Set(readDemolishedIds(text)));
+  }, [api, file]);
+  const st = useStats(file.name, api || no3d ? load : null);
   const { data, s, calc } = st;
   const tip = useTip();
   const onShow = useCallback((ids: number[], iso: boolean) => api?.showIds(ids, iso), [api]);
@@ -60,7 +80,7 @@ function Dashboard({ file, version }: { file: File; version: number }) {
   return (
     <div className="st-dash-grid">
       <div className="st-dash-main">
-        {!api && <div className="st-card st-note">Loading the model…</div>}
+        {!api && !data && <div className="st-card st-note">Loading the model…</div>}
         {st.err && <div className="st-card st-note">Could not read spaces: {st.err}</div>}
         {data && data.spaces.length === 0 && <div className="st-card st-note">No IfcSpace in this model. Add spaces in Bonsai to get area statistics.</div>}
         {data && s && calc && data.spaces.length > 0 && (
@@ -96,7 +116,7 @@ function Dashboard({ file, version }: { file: File; version: number }) {
               </Card>
             </div>
             <Card title="Spaces" wide>
-              <SpaceTable data={data} s={s} calc={calc} onShow={onShow} fileName={file.name} />
+              <SpaceTable data={data} s={s} calc={calc} onShow={onShow} fileName={file.name} showCost />
             </Card>
           </>
         )}
@@ -137,6 +157,7 @@ function DashboardPage() {
   const [file, setFile] = useState<File | null>(null);
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [pct, setPct] = useState<number | null>(null);
   const [error, setError] = useState("");
 
   const open = (f: File) => {
@@ -146,23 +167,17 @@ function DashboardPage() {
   };
 
   useEffect(() => {
-    if (!model && !guest) {
-      const f = takePendingFile(); // opened locally in the viewer
-      if (f) open(f);
-      return;
-    }
+    // The model already open in the viewer: no second download.
+    const local = !model && !guest;
+    const handed = takePendingFile(model, guest, local ? Infinity : undefined);
+    if (handed) open(handed);
+    if (handed || local) return;
     const ctrl = new AbortController();
     (async () => {
       setBusy(true);
       try {
-        const { metaUrl, fileUrl, init } = ifcEndpoints({ model, guest }, ctrl.signal);
-        const meta = await fetch(metaUrl, init);
-        if (!meta.ok) throw new Error(meta.status === 404 ? "Model not found, or you do not have access." : meta.status === 401 ? "Sign in to open this model." : "Could not load the model.");
-        const { name } = (await meta.json()) as { name: string };
-        const res = await fetch(fileUrl, init);
-        if (!res.ok) throw new Error("Could not download the model file.");
-        const blob = await res.blob();
-        if (!ctrl.signal.aborted) open(new File([blob], /\.ifc$/i.test(name) ? name : `${name}.ifc`));
+        const next = await downloadModel({ model, guest }, ctrl.signal, setPct);
+        if (!ctrl.signal.aborted) open(next);
       } catch (e) {
         if ((e as Error).name !== "AbortError") setError((e as Error).message);
       } finally {
@@ -172,12 +187,14 @@ function DashboardPage() {
     return () => ctrl.abort();
   }, [model, guest]);
 
+  const busyText = `Downloading model…${pct === null ? "" : ` ${pct}%`}`;
+
   return (
     <main className="st-dash st-root">
       <header className="st-dash-head">
         <div>
           <h1>Space dashboard</h1>
-          <span className="st-note">{file ? `${file.name} · ${(file.size / 1048576).toFixed(1)} MB` : busy ? "Downloading model…" : "Open an IFC file to begin"}</span>
+          <span className="st-note">{file ? `${file.name} · ${(file.size / 1048576).toFixed(1)} MB` : busy ? busyText : "Open an IFC file to begin"}</span>
         </div>
         <div className="st-line">
           {model && (
@@ -202,7 +219,7 @@ function DashboardPage() {
         </div>
         {error && <span className="ifc-error">{error}</span>}
       </header>
-      {file ? <Dashboard file={file} version={version} /> : <div className="st-empty">{busy ? "Downloading model…" : "No model open."}</div>}
+      {file ? <Dashboard file={file} version={version} /> : <div className="st-empty">{busy ? busyText : "No model open."}</div>}
     </main>
   );
 }
