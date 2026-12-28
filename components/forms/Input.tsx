@@ -12,6 +12,7 @@ interface Props {
     linkUrl: string;
   };
   required?: boolean;
+  readOnly?: boolean;
 }
 
 export default function Input({
@@ -22,6 +23,7 @@ export default function Input({
   children,
   link,
   required = false,
+  readOnly = false,
 }: Props) {
   return (
     <div>
@@ -47,12 +49,13 @@ export default function Input({
       <div className="mt-2">
         <input
           id={labelId}
-          className="block w-full rounded-md bg-white px-3 py-1.5 text-base text-gray-900 outline-1 -outline-offset-1 outline-gray-300 placeholder:text-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 sm:text-sm/6"
+          className="block w-full rounded-md bg-white read-only:bg-gray-100 read-only:text-gray-600 px-3 py-1.5 text-base text-gray-900 outline-1 -outline-offset-1 outline-gray-300 placeholder:text-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 sm:text-sm/6"
           name={labelId}
           type={type}
           value={value}
           onChange={onChange} // Handler is here
           required={required}
+          readOnly={readOnly}
         />
       </div>
     </div>

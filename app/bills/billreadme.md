@@ -12,7 +12,8 @@ styles like the rest of `app/feecalc`.
 | Route | File | Audience |
 |---|---|---|
 | `/bills` | `page.tsx` | Staff (org-wide admin or manager): tab hub |
-| `/bills/my` | `my/page.tsx` | Clients: their issued bills with PDF download |
+| `/main/client/bills` | `app/main/client/bills/page.tsx` | Clients: their issued bills, paid / part paid / not paid / overdue, payments, PDF |
+| `/bills/my` | `my/page.tsx` | Redirects to `/main/client/bills` |
 
 ## 2. Files
 
@@ -24,7 +25,7 @@ styles like the rest of `app/feecalc`.
 | `MembersTab.tsx` | List, add by email, change role, remove (org-wide admins only). |
 | `billsApi.ts` | **Every** backend call, auth, token refresh, types. |
 | `ui.tsx` | `Card`, `Btn`, `Msg`, `Field`, `StatusPill`, `money()`, `errText()`, shared input style. |
-| `my/page.tsx` | Client portal. |
+| `my/page.tsx` | Redirect to the client bills page. |
 
 Convention: **components never call `fetch`.** Add or change endpoints only in
 `billsApi.ts`.
@@ -104,7 +105,6 @@ These shapes were written defensively and may need adjusting:
   cancelled).
 - Template upload field set (`organisation`, `name`, `svg_file`).
 - Member shape (`user_email` or `email` or `user.email`).
-- `ClientBillSerializer` fields used by `my/page.tsx` (`project_name`, `currency`).
 
 When one is confirmed, tighten the matching type in `billsApi.ts` and delete
 the fallback.
@@ -157,4 +157,4 @@ Copy the response JSON from there when asking for help.
 ## 9. Planned (not built)
 Fee templates, member rates and discounts tabs; a link to proposals
 (`/feecalc/create` is linked in the header); a "confirm calculation" and
-"generate stages" action inside the Bills tab; void or correct payments.
+"generate stages" action inside the Bills tab; void or correct payments.

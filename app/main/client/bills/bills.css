@@ -1,0 +1,63 @@
+/* Client bills. Colours come from .client-page in ../styles.css. Class prefix: cb- */
+
+.cb-page { padding-top: 20px; padding-bottom: 48px; }
+.cb-page > * { max-width: 920px; margin-left: auto; margin-right: auto; }
+.cb-page h1 { font-size: 28px; font-weight: 700; margin-top: 4px; margin-bottom: 18px; }
+.cb-back { display: block; padding: 6px 0; color: var(--client-red); font-size: 14px; text-decoration: none; }
+.cb-back:hover { text-decoration: underline; }
+.cb-page a:focus-visible, .cb-page button:focus-visible, .cb-page select:focus-visible,
+.cb-page input:focus-visible, .cb-page summary:focus-visible { outline: 2px solid var(--client-red); outline-offset: 2px; }
+
+.cb-totals { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 0; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.cb-totals > div { padding: 14px 18px; min-width: 0; }
+.cb-totals > div + div { border-left: 1px solid var(--line); }
+.cb-totals dt { font-size: 14px; color: var(--slate); }
+.cb-totals dd { margin: 2px 0 0; font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
+.cb-totals .cb-late { font-size: 14px; color: #A3261B; }
+
+.cb-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-top: 18px; margin-bottom: 10px; font-size: 15px; }
+.cb-filters select { min-height: 40px; max-width: 100%; padding: 8px 10px; border: 1px solid #C9C3B1; border-radius: 6px; background: #fff; font: inherit; }
+.cb-filters label { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
+.cb-filters input { width: 18px; height: 18px; accent-color: var(--client-red); }
+
+.cb-list { list-style: none; padding: 0; margin-top: 0; margin-bottom: 0; display: grid; gap: 12px; }
+.cb-card { padding: 16px 18px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.cb-main { display: flex; justify-content: space-between; gap: 16px; }
+.cb-what { min-width: 0; overflow-wrap: anywhere; }
+.cb-what h2 { font-size: 17px; font-weight: 600; margin: 0 0 3px; }
+.cb-what p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--slate); }
+.cb-amount { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-shrink: 0; }
+.cb-amount strong { font-size: 19px; }
+.cb-status { padding: 3px 10px; border-radius: 4px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.cb-paid { background: var(--teal-bg); color: var(--teal-text); }
+.cb-partial { background: #FBF0D9; color: #6B4A00; }
+.cb-unpaid { background: #ECE8DB; color: #4A473F; }
+.cb-overdue { background: #FBE3E0; color: #8C1D18; }
+.cb-balance { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 15px; }
+
+.cb-payments { margin-top: 10px; font-size: 15px; }
+.cb-payments summary { padding: 6px 0; color: var(--client-red); cursor: pointer; }
+.cb-payments ul { list-style: none; margin: 0; padding: 0; }
+.cb-payments li { display: grid; grid-template-columns: 120px 1fr auto; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
+
+.cb-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.cb-actions button { min-height: 40px; padding: 8px 14px; border: 1px solid #C9C3B1; border-radius: 6px; background: #fff; color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+.cb-actions button:hover { border-color: var(--client-red); color: var(--client-red); }
+.cb-actions button:disabled { opacity: 0.55; cursor: progress; }
+
+.cb-note { padding: 22px 18px; border: 1px dashed #C9C3B1; border-radius: 8px; color: var(--slate); }
+.cb-foot { margin-top: 16px; font-size: 14px; color: var(--slate); }
+.cb-error { margin-top: 10px; padding: 10px 14px; border: 1px solid #E5B4B0; border-radius: 6px; background: #FCEEED; color: #8C1D18; font-size: 14px; }
+.cb-error button { border: 0; background: none; padding: 4px; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+
+@media (max-width: 600px) {
+  .cb-totals { grid-template-columns: 1fr; }
+  .cb-totals > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; padding: 10px 16px; }
+  .cb-totals > div + div { border-left: 0; border-top: 1px solid var(--line); }
+  .cb-totals .cb-late { flex-basis: 100%; text-align: right; }
+  .cb-main { flex-direction: column; gap: 10px; }
+  .cb-amount { flex-direction: row; align-items: center; justify-content: space-between; }
+  .cb-actions button { flex: 1; }
+  .cb-payments li { grid-template-columns: 1fr auto; }
+  .cb-payments li span:nth-child(2) { grid-row: 2; color: var(--slate); }
+}

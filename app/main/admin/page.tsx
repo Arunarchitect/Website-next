@@ -269,6 +269,10 @@ export default function MainAdminPage() {
             <i className="ti ti-file-invoice" aria-hidden="true" />
             <span>Bills</span>
           </Link>
+          <Link href="/main/admin/members" className="admin-nav-link">
+            <i className="ti ti-users" aria-hidden="true" />
+            <span>People</span>
+          </Link>
           <DiaryNavLink className="admin-nav-link" />
         </nav>
       </header>

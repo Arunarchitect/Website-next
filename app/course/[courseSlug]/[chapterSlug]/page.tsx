@@ -1,19 +1,34 @@
+import { cache } from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { spaceGrotesk as display, ibmPlexMono as mono } from "@/lib/fonts";
 import VideoPlayer from "../../components/VideoPlayer";
 import ChapterContent from "../../components/ChapterContent";
+import LessonNav from "../../components/LessonNav";
+import CompleteButton from "../../components/CompleteButton";
+import OnThisPage from "../../components/OnThisPage";
 import {
   getCourseBySlug,
   getChapterBySlug,
   getChapterContent,
   getAdjacentChapters,
-  getAllChapters,
+  readingMinutes,
+  toOutline,
 } from "../../api/courseApi";
-
+import "../../course.css";
 
 interface Props {
   params: Promise<{ courseSlug: string; chapterSlug: string }>;
+}
+
+const loadCourse = cache(getCourseBySlug);
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { courseSlug, chapterSlug } = await params;
+  const course = await loadCourse(courseSlug).catch(() => undefined);
+  const found = course && getChapterBySlug(course, chapterSlug);
+  return found ? { title: `${found.chapter.title} | ${course.title}`, description: found.chapter.description } : {};
 }
 
 export default async function ChapterPage({ params }: Props) {
@@ -21,282 +36,77 @@ export default async function ChapterPage({ params }: Props) {
 
   // outline (nav/progress) + full chapter (video/content/references) in parallel
   const [course, detail] = await Promise.all([
-    getCourseBySlug(courseSlug),
+    loadCourse(courseSlug),
     getChapterContent(courseSlug, chapterSlug),
   ]);
+  const result = course && getChapterBySlug(course, chapterSlug);
+  if (!course || !result) notFound();
 
-  if (!course) {
-    notFound();
-  }
-
-  const result = getChapterBySlug(course, chapterSlug);
-
-  if (!result) {
-    notFound();
-  }
-
-  const { courseModule } = result;
-  // full data wins; keep `completed` from the outline if the detail endpoint lacks it
-  const chapter = {
-    ...result.chapter,
-    ...(detail ?? {}),
-    completed: detail?.completed ?? result.chapter.completed,
-  };
+  const chapter = { ...result.chapter, ...(detail ?? {}) };
   const { prev, next } = getAdjacentChapters(course, result.chapter);
-
-  const allChapters = getAllChapters(course);
-  const completedCount = allChapters.filter((ch) => ch.completed).length;
-  const isDone = !!chapter.completed;
-  const hasVideo = !!chapter.video;
-  const hasContent = !!chapter.content && chapter.content.length > 0;
+  const modules = toOutline(course);
+  const total = modules.reduce((n, m) => n + m.chapters.length, 0);
+  const number = modules.flatMap((m) => m.chapters).find((c) => c.slug === chapterSlug)?.number;
+  const minutes = readingMinutes(chapter);
+  const content = chapter.content ?? [];
+  const toc = content.flatMap((b) =>
+    b.type === "heading" && b.level === 2 && b.id ? [{ id: b.id, text: b.text }] : []
+  );
 
   return (
-    <main className={`${display.variable} ${mono.variable} chapter-page`}>
-      <style>{`
-        .chapter-page {
-          --paper: #F7F5EF;
-          --ink: #1E1E1A;
-          --blue: #2C5F8A;
-          --blue-deep: #17324A;
-          --slate: #6E6B62;
-          --line: #DFDACB;
-          --green: #2f7a4f;
+    <div className={`${display.variable} ${mono.variable} crs-page`}>
+      <main className="crs-inner">
+        <Link href={`/course/${course.slug}`} className="crs-back">
+          &larr; {course.title}
+        </Link>
 
-          max-width: 1000px;
-          margin: 0 auto;
-          padding: 24px 24px 60px;
-          background: var(--paper);
-          color: var(--ink);
-        }
-        .chapter-back {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          font-family: var(--font-mono), monospace;
-          font-size: 0.78rem;
-          letter-spacing: 0.06em;
-          text-transform: uppercase;
-          color: var(--blue);
-          text-decoration: none;
-        }
-        .chapter-back:hover { color: var(--blue-deep); }
+        <div className="crs-lesson-layout">
+          <LessonNav courseSlug={course.slug} modules={modules} currentSlug={chapter.slug} />
 
-        .chapter-progress-row {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-          margin: 22px 0 6px;
-        }
-        .chapter-progress-bar {
-          flex: 1;
-          height: 4px;
-          background: var(--line);
-          border-radius: 2px;
-          overflow: hidden;
-        }
-        .chapter-progress-fill {
-          height: 100%;
-          background: var(--blue);
-          border-radius: 2px;
-        }
-        .chapter-progress-label {
-          font-family: var(--font-mono), monospace;
-          font-size: 0.7rem;
-          letter-spacing: 0.05em;
-          color: var(--slate);
-          white-space: nowrap;
-        }
+          <article className="crs-article">
+            <p className="crs-article-meta">
+              Lesson {number} of {total}
+              {minutes ? ` · ${minutes} min read` : ""}
+            </p>
+            <h1 className="crs-title">{chapter.title}</h1>
+            <p className="crs-desc">{chapter.description}</p>
 
-        .chapter-module-label {
-          font-family: var(--font-mono), monospace;
-          font-size: 12px;
-          letter-spacing: 0.12em;
-          color: var(--blue);
-          margin: 16px 0 6px;
-          text-transform: uppercase;
-        }
+            {chapter.video && (
+              <div className="crs-media">
+                <VideoPlayer src={chapter.video} poster={chapter.poster} subtitles={chapter.subtitles} />
+              </div>
+            )}
+            {content.length > 0 && <ChapterContent content={content} references={chapter.references} />}
+            {!chapter.video && content.length === 0 && (
+              <p className="crs-empty">This lesson has no content yet.</p>
+            )}
 
-        .chapter-title-row {
-          display: flex;
-          align-items: center;
-          flex-wrap: wrap;
-          gap: 10px 12px;
-          margin-bottom: 8px;
-        }
-        .chapter-title {
-          font-family: var(--font-display), sans-serif;
-          font-weight: 700;
-          font-size: clamp(1.6rem, 3.6vw, 2.2rem);
-          letter-spacing: -0.02em;
-          margin: 0;
-        }
-        .chapter-done-badge {
-          display: inline-flex;
-          align-items: center;
-          gap: 5px;
-          font-family: var(--font-mono), monospace;
-          font-size: 0.68rem;
-          letter-spacing: 0.06em;
-          text-transform: uppercase;
-          color: #fff;
-          background: var(--green);
-          border-radius: 999px;
-          padding: 4px 10px 4px 8px;
-          flex-shrink: 0;
-        }
-        .chapter-done-badge svg { width: 10px; height: 10px; }
+            <CompleteButton courseSlug={course.slug} chapterSlug={chapter.slug} modules={modules} />
 
-        .chapter-desc {
-          font-size: 15px;
-          color: var(--slate);
-          line-height: 1.55;
-          margin: 0 0 28px;
-          max-width: 720px;
-        }
+            <nav className="crs-pager" aria-label="Previous and next lesson">
+              {prev && (
+                <Link href={`/course/${course.slug}/${prev.slug}`}>
+                  <small>&larr; Previous</small>
+                  {prev.title}
+                </Link>
+              )}
+              {next ? (
+                <Link href={`/course/${course.slug}/${next.slug}`} className="next">
+                  <small>Next &rarr;</small>
+                  {next.title}
+                </Link>
+              ) : (
+                <Link href={`/course/${course.slug}`} className="next">
+                  <small>End of the course &rarr;</small>
+                  Back to the overview
+                </Link>
+              )}
+            </nav>
+          </article>
 
-        .chapter-media-empty {
-          padding: 48px 20px;
-          text-align: center;
-          border: 1px dashed var(--line);
-          border-radius: 6px;
-          background: #fff;
-          color: var(--slate);
-          font-size: 0.9rem;
-          margin-bottom: 8px;
-        }
-
-        .chapter-nav {
-          display: flex;
-          justify-content: space-between;
-          gap: 16px;
-          margin-top: 40px;
-        }
-        .chapter-nav-link {
-          display: flex;
-          flex-direction: column;
-          gap: 3px;
-          max-width: 46%;
-          padding: 14px 18px;
-          border: 1px solid var(--line);
-          border-radius: 4px;
-          background: #fff;
-          text-decoration: none;
-          color: inherit;
-          transition: border-color 0.18s ease, transform 0.18s ease;
-        }
-        .chapter-nav-link:hover {
-          border-color: var(--blue);
-          transform: translateY(-1px);
-        }
-        .chapter-nav-link.next {
-          margin-left: auto;
-          text-align: right;
-          align-items: flex-end;
-          background: var(--blue-deep);
-          border-color: var(--blue-deep);
-          color: #fff;
-        }
-        .chapter-nav-eyebrow {
-          font-family: var(--font-mono), monospace;
-          font-size: 0.68rem;
-          letter-spacing: 0.06em;
-          text-transform: uppercase;
-          color: var(--blue);
-        }
-        .chapter-nav-link.next .chapter-nav-eyebrow { color: #cfe0ee; }
-        .chapter-nav-title {
-          font-family: var(--font-display), sans-serif;
-          font-weight: 500;
-          font-size: 0.92rem;
-        }
-        .chapter-nav-spacer { flex: 1; }
-
-        @media (max-width: 640px) {
-          .chapter-page { padding: 16px 16px 48px; }
-          .chapter-desc { font-size: 14.5px; margin-bottom: 22px; }
-          .chapter-nav {
-            flex-direction: column;
-          }
-          .chapter-nav-link,
-          .chapter-nav-link.next {
-            max-width: 100%;
-            width: 100%;
-            margin-left: 0;
-            text-align: left;
-            align-items: flex-start;
-          }
-        }
-      `}</style>
-
-      <Link href={`/course/${course.slug}`} className="chapter-back">
-        &larr; {course.title}
-      </Link>
-
-      <div className="chapter-progress-row">
-        <div className="chapter-progress-bar">
-          <div
-            className="chapter-progress-fill"
-            style={{ width: `${allChapters.length ? (completedCount / allChapters.length) * 100 : 0}%` }}
-          />
+          {toc.length > 1 && <OnThisPage key={chapter.slug} items={toc} />}
         </div>
-        <span className="chapter-progress-label">
-          {completedCount}/{allChapters.length} complete
-        </span>
-      </div>
-
-      <p className="chapter-module-label">{courseModule.title}</p>
-
-      <div className="chapter-title-row">
-        <h1 className="chapter-title">{chapter.title}</h1>
-        {isDone && (
-          <span className="chapter-done-badge">
-            <svg viewBox="0 0 12 12" fill="none">
-              <path d="M2 6.2L4.6 9L10 3" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            Completed
-          </span>
-        )}
-      </div>
-      <p className="chapter-desc">{chapter.description}</p>
-
-      {hasVideo ? (
-        <VideoPlayer
-          src={chapter.video!}
-          poster={chapter.poster ?? ""}
-          subtitles={chapter.subtitles}
-        />
-      ) : !hasContent ? (
-        <div className="chapter-media-empty">No video for this lesson — text/notes only.</div>
-      ) : null}
-
-      {hasContent && (
-        <div className="chapter-body" style={{ marginTop: hasVideo ? 28 : 0 }}>
-          <ChapterContent content={chapter.content!} references={chapter.references} />
-        </div>
-      )}
-
-      <div className="chapter-nav">
-        {prev ? (
-          <Link href={`/course/${course.slug}/${prev.slug}`} className="chapter-nav-link">
-            <span className="chapter-nav-eyebrow">&larr; Previous</span>
-            <span className="chapter-nav-title">{prev.title}</span>
-          </Link>
-        ) : (
-          <span className="chapter-nav-spacer" />
-        )}
-
-        {next ? (
-          <Link href={`/course/${course.slug}/${next.slug}`} className="chapter-nav-link next">
-            <span className="chapter-nav-eyebrow">Next</span>
-            <span className="chapter-nav-title">{next.title} &rarr;</span>
-          </Link>
-        ) : (
-          <Link href={`/course/${course.slug}`} className="chapter-nav-link next">
-            <span className="chapter-nav-eyebrow">Course</span>
-            <span className="chapter-nav-title">Finish course &rarr;</span>
-          </Link>
-        )}
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }

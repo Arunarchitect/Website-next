@@ -1,8 +1,13 @@
 import Link from "next/link";
 import { spaceGrotesk as display, ibmPlexMono as mono } from "@/lib/fonts";
 import { getCourses, totalChapterCount } from "./api/courseApi";
+import SmartImage from "./components/SmartImage";
 import CertificateVerifier from "./components/CertificateVerifier";
 
+export const metadata = { title: "Courses", description: "openBIM and architecture courses by Modelflick." };
+
+// always ask the API again, so newly published courses show up
+export const dynamic = "force-dynamic";
 
 export default async function CoursesPage() {
   const courses = await getCourses();
@@ -18,7 +23,7 @@ export default async function CoursesPage() {
           --ink: #1E1E1A;
           --blue: #2C5F8A;
           --blue-deep: #17324A;
-          --slate: #6E6B62;
+          --slate: #5F5C54;
           --line: #DFDACB;
 
           /* Break out of layout.tsx wrapper (max-w-7xl + my-8) */
@@ -54,13 +59,6 @@ export default async function CoursesPage() {
             gap: 20px;
           }
         }
-        .courses-eyebrow {
-          font-family: var(--font-mono), monospace;
-          font-size: 12px;
-          letter-spacing: 0.14em;
-          color: var(--blue);
-          margin: 0 0 8px;
-        }
         .courses-title {
           font-family: var(--font-display), sans-serif;
           font-weight: 700;
@@ -86,7 +84,7 @@ export default async function CoursesPage() {
         }
         .courses-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+          grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 420px));
           gap: 28px;
         }
         .course-card {
@@ -104,8 +102,10 @@ export default async function CoursesPage() {
           border-color: var(--blue);
           transform: translateY(-3px);
           box-shadow: 0 10px 28px rgba(23, 50, 74, 0.12);
-          outline: none;
+          outline: 2px solid transparent;
         }
+        .course-card:focus-visible { outline-color: var(--blue); outline-offset: 2px; }
+        .course-thumb-img { width: 100%; height: 100%; object-fit: cover; display: block; }
         .course-thumb {
           position: relative;
           aspect-ratio: 16 / 10;
@@ -127,15 +127,6 @@ export default async function CoursesPage() {
         }
         .course-thumb::before { top: 10px; left: 10px; border-right: none; border-bottom: none; }
         .course-thumb::after { bottom: 10px; right: 10px; border-left: none; border-top: none; }
-        .course-num {
-          position: absolute;
-          top: 10px;
-          right: 12px;
-          font-family: var(--font-mono), monospace;
-          font-size: 11px;
-          letter-spacing: 0.06em;
-          color: var(--blue);
-        }
         .course-monogram {
           position: absolute;
           inset: 0;
@@ -172,24 +163,22 @@ export default async function CoursesPage() {
         }
         .course-card:hover .course-title::after { width: 100%; }
         .course-desc {
-          font-size: 0.88rem;
+          font-size: 0.95rem;
           color: var(--slate);
           line-height: 1.5;
           margin: 0 0 14px;
         }
         .course-meta {
           font-family: var(--font-mono), monospace;
-          font-size: 0.72rem;
-          letter-spacing: 0.04em;
+          font-size: 0.82rem;
           color: var(--blue);
-          text-transform: uppercase;
+          margin: 0;
         }
       `}</style>
 
       <main className="courses-inner">
         <div className="courses-header-row">
           <div>
-            <p className="courses-eyebrow">Modelflick — index</p>
             <h1 className="courses-title">Courses</h1>
             <p className="courses-sub">Pick a course to get started.</p>
             <p className="courses-oss">
@@ -201,18 +190,24 @@ export default async function CoursesPage() {
           <CertificateVerifier />
         </div>
 
+        {courses.length === 0 && <p>No courses have been published yet.</p>}
         <div className="courses-grid">
-          {courses.map((course, i) => (
-            <Link key={course.id} href={`/course/${course.slug}`} className="course-card">
+          {courses.map((course) => (
+            <Link key={course.slug} href={`/course/${course.slug}`} className="course-card">
               <div className="course-thumb">
-                <span className="course-num">N&deg;{String(i + 1).padStart(2, "0")}</span>
-                <span className="course-monogram">{course.title.charAt(0)}</span>
+                <SmartImage
+                  src={course.thumbnail}
+                  alt=""
+                  className="course-thumb-img"
+                  fallback={<span className="course-monogram">{course.title.charAt(0)}</span>}
+                />
               </div>
               <div className="course-body">
                 <h2 className="course-title">{course.title}</h2>
                 <p className="course-desc">{course.description}</p>
                 <p className="course-meta">
-                  {course.modules.length} modules &middot; {totalChapterCount(course)} chapters
+                  {course.modules.length} {course.modules.length === 1 ? "module" : "modules"} &middot;{" "}
+                  {totalChapterCount(course)} {totalChapterCount(course) === 1 ? "lesson" : "lessons"}
                 </p>
               </div>
             </Link>
@@ -221,4 +216,4 @@ export default async function CoursesPage() {
       </main>
     </div>
   );
-}
+}

@@ -109,6 +109,10 @@ export default function DashClientPage() {
               <span>Areacalc</span>
             </Link>
           )}
+          <Link href="/main/client/bills" className="client-nav-link">
+            <i className="ti ti-file-invoice" aria-hidden="true" />
+            <span>Bills</span>
+          </Link>
           <Link href="/ifcmodels" className="client-nav-link">
             <i className="ti ti-cube" aria-hidden="true" />
             <span>BIM models</span>
@@ -194,6 +198,23 @@ export default function DashClientPage() {
                 <p className="client-section-label">Drawing</p>
                 <p className="client-section-description">
                   View and access the drawings for your projects.
+                </p>
+              </div>
+              <span className="client-product-btn-go">
+                Go
+                <i className="ti ti-arrow-right" aria-hidden="true" />
+              </span>
+            </Link>
+
+            {/* Bills */}
+            <Link href="/main/client/bills" className="client-product-card">
+              <div className="client-section-icon-wrapper">
+                <i className="ti ti-file-invoice" aria-hidden="true" />
+              </div>
+              <div className="client-section-info">
+                <p className="client-section-label">Bills</p>
+                <p className="client-section-description">
+                  See your bills, what is paid and what is left to pay.
                 </p>
               </div>
               <span className="client-product-btn-go">

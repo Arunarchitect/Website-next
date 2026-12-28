@@ -2,8 +2,10 @@
 
 import { useRegister } from "@/hooks";
 import { Form } from "@/components/forms";
+import type { InviteInfo } from "@/redux/features/orgAdminApiSlice";
 
-export default function RegisterForm() {
+/** With an invite, the promo code (and the email, if the invite names one) is filled in and locked. */
+export default function RegisterForm({ invite }: { invite?: InviteInfo }) {
   const {
     first_name,
     last_name,
@@ -14,7 +16,7 @@ export default function RegisterForm() {
     isLoading,
     onChange,
     onSubmit,
-  } = useRegister();
+  } = useRegister(invite);
 
   const config = [
     {
@@ -37,6 +39,7 @@ export default function RegisterForm() {
       type: "email",
       value: email,
       required: true,
+      readOnly: !!invite?.email,
     },
     {
       labelText: "Password",
@@ -58,6 +61,7 @@ export default function RegisterForm() {
       type: "text",
       value: promo_code,
       required: true,
+      readOnly: !!invite,
     },
   ];
 
@@ -71,4 +75,4 @@ export default function RegisterForm() {
       btnDisabled={!promo_code.trim()}
     />
   );
-}
+}

@@ -29,6 +29,13 @@ export default function useVerify() {
         "/"
       ];
 
+      // An invite link also works for people who are signed in: they stay on
+      // the page and can join with their account.
+      const isInvite =
+        currentPath.startsWith("/auth/register") &&
+        new URLSearchParams(window.location.search).has("invite");
+      const leaveAuthPage = currentPath.startsWith("/auth/") && !isInvite;
+
       const isPublic = publicPaths.some(path => currentPath.startsWith(path));
 
       try {
@@ -37,7 +44,7 @@ export default function useVerify() {
           // ✅ Call setAuth without payload - it will load user from localStorage
           dispatch(setAuth());
 
-          if (currentPath.startsWith("/auth/")) {
+          if (leaveAuthPage) {
             router.push("/dashboard");
           }
         } else if (refresh) {
@@ -53,7 +60,7 @@ export default function useVerify() {
             localStorage.setItem("refresh", response.refresh);
           }
 
-          if (currentPath.startsWith("/auth/")) {
+          if (leaveAuthPage) {
             router.push("/dashboard");
           }
         } else {
@@ -86,4 +93,4 @@ export default function useVerify() {
 
     verifyToken();
   }, [dispatch, verify, refreshToken, router]);
-}
+}

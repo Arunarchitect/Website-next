@@ -4,6 +4,7 @@ import { toast } from "react-toastify";
 import { useRouter } from "next/navigation";
 import type { FetchBaseQueryError } from "@reduxjs/toolkit/query";
 import type { SerializedError } from "@reduxjs/toolkit";
+import type { InviteInfo } from "@/redux/features/orgAdminApiSlice";
 
 interface RegisterErrorData {
   promo_code?: string[];
@@ -49,17 +50,17 @@ interface RegisterFormData {
   promo_code: string;
 }
 
-export default function useRegister() {
+export default function useRegister(invite?: InviteInfo) {
   const router = useRouter();
   const [register, { isLoading }] = useRegisterMutation();
 
   const [formData, setFormData] = useState<RegisterFormData>({
     first_name: "",
     last_name: "",
-    email: "",
+    email: invite?.email ?? "",
     password: "",
     re_password: "",
-    promo_code: "",
+    promo_code: invite?.code ?? "",
   });
 
   const {
@@ -93,8 +94,13 @@ export default function useRegister() {
     })
       .unwrap()
       .then(() => {
-        toast.success("Please check email");
-        router.push("/auth/login");
+        toast.success(
+          invite
+            ? "Account created. Open the email we sent you to confirm it, then sign in."
+            : "Please check email"
+        );
+        // invited clients land on their project page after signing in
+        router.push(invite?.role === "client" ? "/auth/login?next=/main/client" : "/auth/login");
       })
       .catch((error: FetchBaseQueryError | SerializedError) => {
         toast.error(getErrorMessage(error));
@@ -112,4 +118,4 @@ export default function useRegister() {
     onChange,
     onSubmit,
   };
-}
+}

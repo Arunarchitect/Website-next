@@ -1,0 +1,98 @@
+/* People and invites. Colours come from .admin-page in ../styles.css. Class prefix: mb- */
+
+.mb-page { padding-top: 20px; padding-bottom: 48px; }
+.mb-page h1 { font-size: 26px; font-weight: 600; margin: 4px 0 0; }
+.mb-page h2 { font-size: 18px; font-weight: 600; margin: 0; }
+.mb-page section { margin-top: 28px; }
+.mb-page a:focus-visible,
+.mb-page button:focus-visible,
+.mb-page input:focus-visible,
+.mb-page select:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+
+.mb-head { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 14px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.mb-head-actions { display: flex; gap: 8px; }
+.mb-back { color: var(--blue); font-size: 14px; text-decoration: none; }
+.mb-back:hover { text-decoration: underline; }
+.mb-org { margin-top: 16px; max-width: 340px; }
+.mb-orgname { margin: 14px 0 0; color: var(--slate); }
+.mb-section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; }
+
+.mb-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 40px; padding: 8px 14px;
+  border: 1px solid #C9C3B1; border-radius: 8px;
+  background: #fff; color: var(--ink);
+  font: inherit; font-size: 14px; text-decoration: none; white-space: nowrap; cursor: pointer;
+}
+.mb-btn:hover { border-color: var(--blue); color: var(--blue); }
+.mb-btn:disabled { opacity: 0.55; cursor: default; }
+.mb-btn-primary { background: var(--blue-deep); border-color: var(--blue-deep); color: #fff; }
+.mb-btn-primary:hover { background: var(--blue); color: #fff; }
+.mb-btn-danger { background: #B3261E; border-color: #B3261E; color: #fff; }
+.mb-btn-danger:hover { background: #8C1D18; border-color: #8C1D18; color: #fff; }
+.mb-inline { border: 0; background: none; padding: 4px 0; color: var(--blue); font: inherit; font-size: 14px; text-decoration: underline; cursor: pointer; }
+
+.mb-page input, .mb-page select {
+  min-height: 40px; padding: 8px 10px;
+  border: 1px solid #C9C3B1; border-radius: 8px;
+  background: #fff; color: var(--ink);
+  font: inherit; font-size: 15px; max-width: 100%;
+}
+.mb-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.mb-filters input { flex: 1 1 220px; }
+
+.mb-list, .mb-access { list-style: none; margin: 0; padding: 0; }
+.mb-list { border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.mb-list:empty { display: none; }
+.mb-row { display: flex; align-items: center; gap: 12px 20px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.mb-row:first-child { border-top: 0; }
+.mb-row-old { color: var(--slate); }
+.mb-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; font-size: 14px; overflow-wrap: anywhere; }
+.mb-main strong { font-size: 15px; }
+.mb-main span, .mb-side { color: var(--slate); }
+.mb-side { display: flex; flex-direction: column; gap: 2px; font-size: 13px; text-align: right; }
+.mb-code { font-family: var(--font-mono), monospace; color: var(--ink); white-space: nowrap; }
+.mb-row-actions { display: flex; gap: 8px; }
+.mb-main .mb-tag { margin-top: 3px; padding: 2px 8px; border-radius: 4px; background: #FBF0D9; color: #6B4A00; font-size: 13px; }
+.mb-access { display: flex; flex-direction: column; gap: 8px; }
+.mb-access li { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.mb-scope { font-size: 14px; text-align: right; overflow-wrap: anywhere; }
+.mb-access select { width: 120px; flex-shrink: 0; }
+
+.mb-empty { padding: 18px; border: 1px dashed #C9C3B1; border-radius: 10px; color: var(--slate); margin: 0; }
+.mb-page > .mb-empty { margin-top: 20px; }
+.mb-error { margin: 12px 0; padding: 10px 14px; border: 1px solid #E5B4B0; border-radius: 8px; background: #FCEEED; color: #8C1D18; font-size: 14px; }
+.mb-note { margin: 12px 0 0; padding: 10px 14px; border-radius: 8px; background: #FBF0D9; color: #5A3E00; font-size: 14px; line-height: 1.5; }
+
+/* ---- dialogs ---- */
+.mb-dialog {
+  width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto;
+  margin: auto; padding: 20px 22px;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: var(--paper); color: var(--ink);
+}
+.mb-dialog::backdrop { background: rgba(23, 50, 74, 0.45); }
+.mb-dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.mb-close { width: 40px; height: 40px; border: 0; background: none; color: var(--slate); font-size: 26px; line-height: 1; cursor: pointer; }
+.mb-text { margin: 0 0 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.mb-form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.mb-field { display: flex; flex-direction: column; gap: 5px; font-size: 14px; font-weight: 500; min-width: 0; }
+.mb-field small { font-weight: 400; font-size: 13px; color: var(--slate); }
+.mb-field input, .mb-field select { width: 100%; font-weight: 400; }
+.mb-wide { grid-column: 1 / -1; }
+.mb-page .mb-link { width: 100%; font-family: var(--font-mono), monospace; font-size: 14px; }
+.mb-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
+@media (max-width: 720px) {
+  .mb-head-actions { width: 100%; }
+  .mb-head-actions .mb-btn { flex: 1; }
+  .mb-row { flex-direction: column; align-items: stretch; }
+  .mb-side { text-align: left; }
+  .mb-row-actions .mb-btn { flex: 1; }
+  .mb-access li { flex-wrap: wrap; justify-content: flex-start; }
+  .mb-scope { flex: 1 1 100%; text-align: left; }
+  .mb-access select { flex: 1; }
+}
+@media (max-width: 520px) {
+  .mb-form { grid-template-columns: 1fr; }
+}

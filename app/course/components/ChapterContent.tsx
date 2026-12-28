@@ -1,3 +1,4 @@
+import SmartImage from "./SmartImage";
 import type { ContentBlock, InlineRun, Reference } from "../types";
 
 interface ChapterContentProps {
@@ -82,13 +83,10 @@ export default function ChapterContent({ content, references = [] }: ChapterCont
           font-size: clamp(1.15rem, 2.6vw, 1.5rem);
           letter-spacing: -0.01em;
           margin: 40px 0 12px;
-          padding-top: 4px;
-          border-top: 1px solid var(--line);
+          scroll-margin-top: var(--nav-offset, 90px);
         }
         .chapter-content h2.cc-h2:first-child {
           margin-top: 0;
-          padding-top: 0;
-          border-top: none;
         }
         .chapter-content h3.cc-h3 {
           font-family: var(--font-display), sans-serif;
@@ -96,6 +94,7 @@ export default function ChapterContent({ content, references = [] }: ChapterCont
           font-size: clamp(1rem, 2vw, 1.15rem);
           color: var(--blue-deep);
           margin: 26px 0 8px;
+          scroll-margin-top: var(--nav-offset, 90px);
         }
         .chapter-content p.cc-p {
           margin: 0 0 16px;
@@ -113,11 +112,12 @@ export default function ChapterContent({ content, references = [] }: ChapterCont
           border: 1px solid var(--line);
           border-radius: 3px;
           padding: 1px 5px;
+          overflow-wrap: anywhere;
         }
         .cc-link {
           color: var(--blue);
           text-decoration: underline;
-          text-decoration-color: var(--line);
+          text-decoration-color: currentColor;
           text-underline-offset: 2px;
         }
         .cc-link:hover { text-decoration-color: var(--blue); }
@@ -147,7 +147,7 @@ export default function ChapterContent({ content, references = [] }: ChapterCont
           content: "";
           position: absolute;
           left: 2px;
-          top: 9px;
+          top: 0.68em;
           width: 6px;
           height: 6px;
           background: var(--blue);
@@ -164,9 +164,9 @@ export default function ChapterContent({ content, references = [] }: ChapterCont
           content: counter(cc-count);
           position: absolute;
           left: 0;
-          top: 0;
+          top: 0.1em;
           font-family: var(--font-mono), monospace;
-          font-size: 0.72rem;
+          font-size: 0.88rem;
           color: var(--blue);
           background: none;
           width: auto;
@@ -179,7 +179,7 @@ export default function ChapterContent({ content, references = [] }: ChapterCont
           gap: 12px;
           margin: 20px 0 24px;
           padding: 14px 16px;
-          border: 1px dashed var(--line);
+          border: 1px solid var(--line);
           border-left: 3px solid var(--blue);
           border-radius: 4px;
           background: #fff;
@@ -190,10 +190,8 @@ export default function ChapterContent({ content, references = [] }: ChapterCont
         .cc-callout-body { flex: 1; min-width: 0; }
         .cc-callout-label {
           display: block;
-          font-family: var(--font-mono), monospace;
-          font-size: 0.68rem;
-          letter-spacing: 0.08em;
-          text-transform: uppercase;
+          font-size: 0.86rem;
+          font-weight: 600;
           color: var(--blue);
           margin-bottom: 4px;
         }
@@ -206,7 +204,7 @@ export default function ChapterContent({ content, references = [] }: ChapterCont
           display: block;
           margin-bottom: 4px;
         }
-        .cc-callout-text { font-size: 0.92rem; color: var(--ink); }
+        .cc-callout-text { font-size: 0.97rem; color: var(--ink); }
 
         .cc-figure {
           margin: 24px 0 28px;
@@ -217,15 +215,25 @@ export default function ChapterContent({ content, references = [] }: ChapterCont
           display: block;
           border: 1px solid var(--line);
           border-radius: 4px;
-          background: #eee;
+          background: #fff;
+        }
+        .cc-noimage {
+          padding: 32px 16px;
+          border: 1px dashed #BDB7A4;
+          border-radius: 4px;
+          background: #fff;
+          color: var(--slate);
+          text-align: center;
         }
         .cc-figcaption {
+          display: block;
           margin-top: 8px;
           font-size: 0.86rem;
           color: var(--ink);
           max-width: 68ch;
         }
         .cc-figsource {
+          display: block;
           margin-top: 2px;
           font-family: var(--font-mono), monospace;
           font-size: 0.72rem;
@@ -244,11 +252,9 @@ export default function ChapterContent({ content, references = [] }: ChapterCont
           border-top: 1px solid var(--line);
         }
         .cc-references-title {
-          font-family: var(--font-mono), monospace;
-          font-size: 0.72rem;
-          letter-spacing: 0.1em;
-          text-transform: uppercase;
-          color: var(--slate);
+          font-family: var(--font-display), sans-serif;
+          font-size: 1.15rem;
+          font-weight: 700;
           margin: 0 0 14px;
         }
         .cc-references ol {
@@ -276,18 +282,6 @@ export default function ChapterContent({ content, references = [] }: ChapterCont
           font-size: 0.78rem;
           color: var(--blue);
         }
-        .cc-ref-style {
-          font-family: var(--font-mono), monospace;
-          font-size: 0.66rem;
-          letter-spacing: 0.06em;
-          text-transform: uppercase;
-          color: var(--slate);
-          margin-right: 6px;
-          border: 1px solid var(--line);
-          border-radius: 3px;
-          padding: 1px 5px;
-          white-space: nowrap;
-        }
         .cc-ref-url {
           display: block;
           color: var(--blue);
@@ -298,6 +292,8 @@ export default function ChapterContent({ content, references = [] }: ChapterCont
         @media (max-width: 640px) {
           .chapter-content { font-size: 15.5px; }
           .cc-callout { padding: 12px; gap: 10px; }
+          .cc-diagram { overflow-x: auto; border: 1px solid var(--line); border-radius: 4px; }
+          .cc-diagram img { width: 640px; max-width: none; border: 0; }
           .cc-references li { padding-left: 26px; }
         }
       `}</style>
@@ -359,12 +355,20 @@ export default function ChapterContent({ content, references = [] }: ChapterCont
           case "image":
             return (
               <figure key={i} className="cc-figure">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={block.src} alt={block.alt} width={block.width} height={block.height} loading="lazy" />
+                {/* diagrams keep a readable size on phones and scroll sideways */}
+                <div className={block.src.startsWith("data:image/svg") ? "cc-diagram" : undefined}>
+                  <SmartImage
+                    src={block.src}
+                    alt={block.alt}
+                    width={block.width}
+                    height={block.height}
+                    fallback={<div className="cc-noimage">Picture not available: {block.alt}</div>}
+                  />
+                </div>
                 {(block.caption || block.source) && (
                   <figcaption>
-                    {block.caption && <div className="cc-figcaption">{block.caption}</div>}
-                    {block.source && <div className="cc-figsource">{block.source}</div>}
+                    {block.caption && <span className="cc-figcaption">{block.caption}</span>}
+                    {block.source && <span className="cc-figsource">{block.source}</span>}
                   </figcaption>
                 )}
               </figure>
@@ -380,11 +384,10 @@ export default function ChapterContent({ content, references = [] }: ChapterCont
 
       {references.length > 0 && (
         <div className="cc-references">
-          <p className="cc-references-title">References</p>
+          <h2 className="cc-references-title">References</h2>
           <ol>
             {references.map((ref) => (
               <li key={ref.id} id={`ref-${ref.id}`}>
-                {ref.style && <span className="cc-ref-style">{ref.style}</span>}
                 {ref.text}
                 {ref.url && (
                   <a href={ref.url} target="_blank" rel="noopener noreferrer" className="cc-ref-url">
@@ -398,4 +401,4 @@ export default function ChapterContent({ content, references = [] }: ChapterCont
       )}
     </div>
   );
-}
+}

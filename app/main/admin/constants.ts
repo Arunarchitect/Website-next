@@ -28,7 +28,7 @@ export const tools: Tool[] = [
 export const quickLinks: QuickLink[] = [
   { label: "Drawings", href: "/drawing", icon: "ti-clipboard-data" },
   { label: "Space templates", href: "/tools/areacalc", icon: "ti-template" },
-  { label: "Team members", href: "/new/dash/dashadmin", icon: "ti-users" },
+  { label: "People & invites", href: "/main/admin/members", icon: "ti-users" },
   { label: "Projects", href: "/new/dash/dashadmin", icon: "ti-briefcase" },
 ];
 
@@ -37,4 +37,4 @@ export const issueStatsConfig = [
   { label: "In Progress", icon: "ti-loader" },
   { label: "Resolved", icon: "ti-check" },
   { label: "High Priority", icon: "ti-flag" },
-];
+];

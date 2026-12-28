@@ -12,6 +12,7 @@ interface Config {
     linkUrl: string;
   };
   required?: boolean;
+  readOnly?: boolean;
   onChange?: (event: ChangeEvent<HTMLInputElement>) => void; // Add this line
 }
 
@@ -43,6 +44,7 @@ export default function Form({
           value={input.value}
           link={input.link}
           required={input.required}
+          readOnly={input.readOnly}
         >
           <span className="text-gray-700 dark:text-gray-300">
             {input.labelText}
@@ -61,4 +63,4 @@ export default function Form({
       </div>
     </form>
   );
-}
+}

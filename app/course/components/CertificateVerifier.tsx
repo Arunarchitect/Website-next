@@ -7,6 +7,7 @@ type VerifyResult =
   | { status: "loading" }
   | { status: "valid"; courseTitle: string; holderName?: string; issuedDate?: string }
   | { status: "invalid" }
+  | { status: "unavailable" }
   | { status: "error" };
 
 export default function CertificateVerifier() {
@@ -23,6 +24,15 @@ export default function CertificateVerifier() {
     try {
       // Point this at the real Django endpoint, e.g. /api/certificates/verify/?code=...
       const res = await fetch(`/api/certificates/verify/?code=${encodeURIComponent(trimmed)}`);
+      // No JSON answer means there is no verification service behind this address (yet).
+      if (!res.headers.get("content-type")?.includes("application/json")) {
+        setResult({ status: "unavailable" });
+        return;
+      }
+      if (res.status >= 500) {
+        setResult({ status: "error" });
+        return;
+      }
       if (!res.ok) {
         setResult({ status: "invalid" });
         return;
@@ -49,22 +59,11 @@ export default function CertificateVerifier() {
         .cert-panel {
           border: 1px solid var(--line);
           border-radius: 4px;
-          padding: 2px 22px 2px;
+          padding: 20px 22px;
           background: #fff;
           position: relative;
           width: 100%;
         }
-        .cert-panel::before,
-        .cert-panel::after {
-          content: "";
-          position: absolute;
-          width: 14px;
-          height: 2px;
-          border: 1.5px solid var(--blue);
-          opacity: 0.45;
-        }
-        .cert-panel::before { top: 8px; left: 8px; border-right: none; border-bottom: none; }
-        .cert-panel::after { bottom: 8px; right: 8px; border-left: none; border-top: none; }
 
         .cert-toggle {
           display: none;
@@ -99,20 +98,13 @@ export default function CertificateVerifier() {
         }
 
         @media (max-width: 780px) {
-          .cert-panel { padding: 2px 18px; }
+          .cert-panel { padding: 14px 18px; }
           .cert-toggle { display: flex; }
           .cert-collapsible { grid-template-rows: 0fr; }
           .cert-collapsible.open { grid-template-rows: 1fr; }
-          .cert-collapsible-inner { padding-top: 16px; }
+          .cert-collapsible.open .cert-collapsible-inner { padding-top: 16px; }
         }
 
-        .cert-label {
-          font-family: var(--font-mono), monospace;
-          font-size: 12px;
-          letter-spacing: 0.12em;
-          color: var(--blue);
-          margin: 0 0 4px;
-        }
         .cert-heading {
           font-family: var(--font-display), sans-serif;
           font-weight: 500;
@@ -142,8 +134,8 @@ export default function CertificateVerifier() {
           color: var(--ink);
         }
         .cert-input:focus {
-          outline: none;
-          border-color: var(--blue);
+          outline: 2px solid var(--blue);
+          outline-offset: 1px;
         }
         .cert-button {
           font-family: var(--font-mono), monospace;
@@ -161,7 +153,7 @@ export default function CertificateVerifier() {
         .cert-button:hover { background: var(--blue-deep); }
         .cert-button:disabled { opacity: 0.6; cursor: default; }
 
-        .cert-result { margin-top: 18px; }
+        .cert-result:not(:empty) { margin-top: 18px; }
         .cert-status-line {
           font-family: var(--font-mono), monospace;
           font-size: 0.82rem;
@@ -215,7 +207,6 @@ export default function CertificateVerifier() {
 
       <div className={`cert-collapsible${open ? " open" : ""}`}>
         <div className="cert-collapsible-inner">
-          <p className="cert-label">Verify a certificate</p>
           <h2 className="cert-heading">Check a certificate number</h2>
           <p className="cert-hint">Enter the code printed on any certificate issued by Modelflick to confirm it&apos;s genuine.</p>
 
@@ -233,7 +224,7 @@ export default function CertificateVerifier() {
             </button>
           </form>
 
-          <div className="cert-result">
+          <div className="cert-result" role="status">
             {result.status === "valid" && (
               <div style={{ display: "flex", gap: "20px", alignItems: "center", flexWrap: "wrap" }}>
                 <div className="cert-stamp valid">
@@ -256,6 +247,10 @@ export default function CertificateVerifier() {
               </div>
             )}
 
+            {result.status === "unavailable" && (
+              <p className="cert-status-line">Certificate checking isn&apos;t available yet, so this number could not be checked.</p>
+            )}
+
             {result.status === "error" && (
               <p className="cert-status-line">Couldn&apos;t reach the verification service. Try again.</p>
             )}
@@ -264,4 +259,4 @@ export default function CertificateVerifier() {
       </div>
     </section>
   );
-}
+}
