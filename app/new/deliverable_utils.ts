@@ -1,6 +1,6 @@
 // Templates + similar-name detection for deliverables.
 
-export interface TemplateItem { name: string; stage: string }
+export interface TemplateItem { name: string; stage: string; is_internal?: boolean }
 export interface DeliverableTemplate {
   id: string;
   label: string;
@@ -65,6 +65,13 @@ const FULL: TemplateItem[] = [
   ]),
 ];
 
+// Our own work: hours are logged here, but it isn't promised to the client.
+const INTERNAL: TemplateItem[] = S("1", [
+  "Client Discussion",
+  "Drawings Checking",
+  "Internal Coordination",
+]).map(i => ({ ...i, is_internal: true }));
+
 const INTERIOR_NAMES = new Set([
   "Furniture Layout",
   "Interior 3D Visualizations",
@@ -100,7 +107,21 @@ export const DELIVERABLE_TEMPLATES: DeliverableTemplate[] = [
     description: "Interior-focused deliverables only",
     items: FULL.filter(i => INTERIOR_NAMES.has(i.name)),
   },
+  {
+    id: "internal",
+    label: "Internal work (not for client)",
+    description: "Client discussion, drawings checking, coordination",
+    items: INTERNAL,
+  },
 ];
+
+/** Name for pickers: internal work shows what it is for. */
+export function deliverableLabel(d: {
+  name: string; is_internal?: boolean; supports_name?: string | null;
+}): string {
+  if (d.supports_name) return `${d.name} → ${d.supports_name} (internal)`;
+  return d.is_internal ? `${d.name} (internal)` : d.name;
+}
 
 // ── Similar-name detection ───────────────────────────────────────────────────
 

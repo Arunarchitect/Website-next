@@ -6,11 +6,12 @@ import {
   fetchDeliverablesByProject,
   createDeliverable,
   bulkCreateDeliverables,
-  renameDeliverable,
+  updateDeliverable,
   mergeDeliverables,
   type MetaData,
   type DeliverableOption,
 } from "@/app/new/manager_api";
+import DeliverableBatchEditor from "@/app/new/DeliverableBatchEditor";
 import {
   DELIVERABLE_TEMPLATES,
   findSimilar,
@@ -126,6 +127,7 @@ export default function DeliverableManager({
   onChanged?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [editAll, setEditAll] = useState(false);
   const [orgId, setOrgId] = useState(0);
   const [projId, setProjId] = useState(0);
   const [items, setItems] = useState<DeliverableOption[]>([]);
@@ -152,6 +154,8 @@ export default function DeliverableManager({
   // ── add one ──
   const [newName, setNewName] = useState("");
   const [newStage, setNewStage] = useState("1");
+  const [newInternal, setNewInternal] = useState(false);
+  const [marking, setMarking] = useState(false);
   const [dupAck, setDupAck] = useState(false);
   const [adding, setAdding] = useState(false);
 
@@ -219,13 +223,13 @@ export default function DeliverableManager({
     const q = normName(newName);
     if (q.length < 2) return [];
     const seen = new Set<string>();
-    const pool: { id: number; name: string; stage: string }[] = [];
+    const pool: { id: number; name: string; stage: string; is_internal?: boolean }[] = [];
     DELIVERABLE_TEMPLATES.forEach((t) =>
       t.items.forEach((it) => {
         const k = normName(it.name);
         if (seen.has(k) || existingNorm.has(k)) return;
         seen.add(k);
-        pool.push({ id: pool.length + 1, name: it.name, stage: it.stage });
+        pool.push({ id: pool.length + 1, ...it });
       }),
     );
     const terms = q.split(" ");
@@ -275,6 +279,7 @@ export default function DeliverableManager({
         project: projId,
         name: newName.trim(),
         stage: newStage,
+        is_internal: newInternal,
       });
       setItems((p) => [d, ...p]);
       setNewName("");
@@ -287,7 +292,7 @@ export default function DeliverableManager({
       setAdding(false);
     }
   }
-  async function addTemplateItem(it: { name: string; stage: string }) {
+  async function addTemplateItem(it: { name: string; stage: string; is_internal?: boolean }) {
     if (!projId) return;
     setAdding(true);
     try {
@@ -295,6 +300,7 @@ export default function DeliverableManager({
         project: projId,
         name: it.name,
         stage: it.stage,
+        is_internal: it.is_internal,
       });
       setItems((p) => [d, ...p]);
       setNewName("");
@@ -319,7 +325,7 @@ export default function DeliverableManager({
       return;
     }
     try {
-      const u = await renameDeliverable(renId, { name: renVal.trim() });
+      const u = await updateDeliverable(renId, { name: renVal.trim() });
       setItems((p) =>
         p.map((i) => (i.id === renId ? { ...i, name: u.name } : i)),
       );
@@ -329,6 +335,34 @@ export default function DeliverableManager({
     } catch (e: any) {
       flash(false, e.message);
     }
+  }
+
+  // client / internal
+  async function markInternal(rows: DeliverableOption[], internal: boolean) {
+    const todo = rows.filter((r) => r.is_internal !== internal);
+    if (!todo.length) return;
+    setMarking(true);
+    const done = await Promise.allSettled(
+      todo.map((r) => updateDeliverable(r.id, { is_internal: internal })),
+    );
+    const ok = new Set(
+      todo.filter((_, i) => done[i].status === "fulfilled").map((r) => r.id),
+    );
+    setItems((p) =>
+      p.map((i) => (ok.has(i.id) ? { ...i, is_internal: internal } : i)),
+    );
+    const failed = done.find((r) => r.status === "rejected");
+    if (failed) {
+      flash(
+        false,
+        `${todo.length - ok.size} not changed: ${(failed as PromiseRejectedResult).reason?.message ?? "error"}`,
+      );
+    } else {
+      flash(true, `Marked ${ok.size} as ${internal ? "internal" : "client"}.`);
+      setSelected(new Set());
+    }
+    setMarking(false);
+    if (ok.size) onChanged?.();
   }
 
   // merge
@@ -398,7 +432,7 @@ export default function DeliverableManager({
       >
         Manage Deliverables
         <span style={{ fontSize: 10, color: T.t5, fontWeight: 400 }}>
-          templates · rename · merge
+          templates · client / internal · rename · merge
         </span>
         <svg
           width={10}
@@ -493,6 +527,26 @@ export default function DeliverableManager({
 
           {projId > 0 && (
             <>
+              <button
+                onClick={() => setEditAll(true)}
+                style={btn(T.ac, "#fff")}
+              >
+                Edit all in a table
+              </button>
+              {editAll && (
+                <DeliverableBatchEditor
+                  projectId={projId}
+                  projectName={
+                    projects.find((p) => p.id === projId)?.name ?? "Project"
+                  }
+                  onClose={() => setEditAll(false)}
+                  onSaved={() => {
+                    load(projId);
+                    onChanged?.();
+                  }}
+                />
+              )}
+
               {/* ── Template ── */}
               <div
                 style={{
@@ -671,7 +725,7 @@ export default function DeliverableManager({
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "1fr 100px",
+                    gridTemplateColumns: "1fr 90px 90px",
                     gap: 8,
                   }}
                 >
@@ -691,6 +745,17 @@ export default function DeliverableManager({
                         Stage {s}
                       </option>
                     ))}
+                  </select>
+                  <select
+                    aria-label="Client or internal"
+                    value={newInternal ? "internal" : "client"}
+                    onChange={(e) =>
+                      setNewInternal(e.target.value === "internal")
+                    }
+                    style={sel}
+                  >
+                    <option value="client">Client</option>
+                    <option value="internal">Internal</option>
                   </select>
                 </div>
                 <SimilarWarning matches={addMatches} />
@@ -741,7 +806,7 @@ export default function DeliverableManager({
                         </span>
                         <span style={{ flex: 1 }}>{s.name}</span>
                         <span style={{ color: T.t5, fontSize: 10 }}>
-                          Stage {s.stage}
+                          {s.is_internal ? "Internal" : `Stage ${s.stage}`}
                         </span>
                       </button>
                     ))}
@@ -766,8 +831,8 @@ export default function DeliverableManager({
                 </button>
               </div>
 
-              {/* ── Merge bar ── */}
-              {selItems.length >= 2 && (
+              {/* ── Selection bar: mark / merge ── */}
+              {selItems.length >= 1 && (
                 <div
                   style={{
                     background: T.panel2,
@@ -784,13 +849,14 @@ export default function DeliverableManager({
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "space-between",
+                      flexWrap: "wrap",
                       gap: 8,
                     }}
                   >
                     <span style={{ fontSize: 12, color: T.t2 }}>
                       {selItems.length} selected
                     </span>
-                    <div style={{ display: "flex", gap: 6 }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                       <button
                         onClick={() => {
                           setSelected(new Set());
@@ -800,7 +866,25 @@ export default function DeliverableManager({
                       >
                         Clear
                       </button>
-                      {!mergeOpen && (
+                      {selItems.some((i) => !i.is_internal) && (
+                        <button
+                          onClick={() => markInternal(selItems, true)}
+                          disabled={marking}
+                          style={btn(T.amberBg, T.amber, marking)}
+                        >
+                          Mark internal
+                        </button>
+                      )}
+                      {selItems.some((i) => i.is_internal) && (
+                        <button
+                          onClick={() => markInternal(selItems, false)}
+                          disabled={marking}
+                          style={btn(T.greenBg, T.green, marking)}
+                        >
+                          Mark client
+                        </button>
+                      )}
+                      {!mergeOpen && selItems.length >= 2 && (
                         <button
                           onClick={openMerge}
                           style={btn(T.acLight, T.acText)}
@@ -978,6 +1062,21 @@ export default function DeliverableManager({
                         </div>
                         {renId !== d.id && (
                           <>
+                            {d.is_internal && (
+                              <span
+                                style={{
+                                  fontSize: 9,
+                                  padding: "2px 6px",
+                                  borderRadius: 20,
+                                  background: T.amberBg,
+                                  color: T.amber,
+                                  textTransform: "uppercase",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                Internal
+                              </span>
+                            )}
                             <span
                               style={{
                                 fontSize: 9,
@@ -1014,9 +1113,10 @@ export default function DeliverableManager({
                   </div>
                 ))
               )}
-              {items.length > 1 && selItems.length < 2 && (
+              {items.length > 0 && selItems.length === 0 && (
                 <div style={{ fontSize: 11, color: T.t5 }}>
-                  Tick 2 or more deliverables to merge them.
+                  Tick deliverables to mark them internal or client. Tick 2 or more
+                  to merge.
                 </div>
               )}
             </>

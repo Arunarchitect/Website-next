@@ -25,6 +25,7 @@ import {
   type OrgOption,
   type ProjectOption,
 } from "@/app/new/worklog_api";
+import { deliverableLabel } from "@/app/new/deliverable_utils";
 
 import WorklogPDFButton from "@/app/new/hour/hournormal/WorklogPDFReport";
 
@@ -704,7 +705,7 @@ function WorklogCard({
                       )}
                       {rowDelivs.map((d) => (
                         <option key={d.id} value={d.id}>
-                          {d.name}
+                          {deliverableLabel(d)}
                         </option>
                       ))}
                     </select>
@@ -1179,7 +1180,7 @@ function AddWorklogForm({
                 <option value={0}>— select —</option>
                 {deliverables.map((d) => (
                   <option key={d.id} value={d.id}>
-                    {d.name}
+                    {deliverableLabel(d)}
                   </option>
                 ))}
               </select>

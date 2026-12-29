@@ -101,6 +101,10 @@ export interface DeliverableOption {
   org_name: string;
   stage: string;
   stage_display: string;
+  /** our own work, not agreed with the client */
+  is_internal: boolean;
+  /** internal work: the client deliverable it supports, if any */
+  supports_name?: string | null;
 }
 
 export async function reviewAssignment(
@@ -160,6 +164,8 @@ export async function fetchDeliverablesByProject(
     organisation_id: d.organisation_id,
     stage: d.stage,
     stage_display: d.stage_display ?? `Stage ${d.stage}`,
+    is_internal: d.is_internal ?? false,
+    supports_name: d.supports_name ?? null,
     project_name: d.project_name ?? "",
     org_name: d.org_name ?? "",
   }));
@@ -337,6 +343,7 @@ export async function createDeliverable(payload: {
   name: string;
   stage: string;
   remarks?: string;
+  is_internal?: boolean;
 }): Promise<DeliverableOption> {
   const res = await fetch(`${BASE}/api/v2/manager/deliverables/`, {
     method: "POST",
@@ -356,6 +363,8 @@ export async function createDeliverable(payload: {
     organisation_id: d.organisation_id,
     stage: d.stage,
     stage_display: d.stage_display ?? `Stage ${d.stage}`,
+    is_internal: d.is_internal ?? false,
+    supports_name: d.supports_name ?? null,
     project_name: d.project_name ?? "",
     org_name: d.org_name ?? "",
   };
@@ -370,6 +379,8 @@ function mapDeliverable(d: any): DeliverableOption {
     organisation_id: d.organisation_id,
     stage: d.stage,
     stage_display: d.stage_display ?? `Stage ${d.stage}`,
+    is_internal: d.is_internal ?? false,
+    supports_name: d.supports_name ?? null,
     project_name: d.project_name ?? "",
     org_name: d.org_name ?? "",
   };
@@ -382,7 +393,7 @@ async function errMsg(res: Response, fallback: string): Promise<string> {
 
 export async function bulkCreateDeliverables(
   project: number,
-  items: { name: string; stage: string }[],
+  items: { name: string; stage: string; is_internal?: boolean }[],
 ): Promise<{ created: DeliverableOption[]; skipped: { name: string; reason: string }[] }> {
   const res = await fetch(`${BASE}/api/v2/manager/deliverables/bulk/`, {
     method: "POST",
@@ -394,16 +405,69 @@ export async function bulkCreateDeliverables(
   return { created: d.created.map(mapDeliverable), skipped: d.skipped };
 }
 
-export async function renameDeliverable(
+export interface DeliverableRowData {
+  id: number;
+  name: string;
+  stage: string;
+  status: string;
+  is_internal: boolean;
+  supports: number | null;
+  end_date: string | null;
+  is_completed: boolean;
+  hours: number;
+}
+
+export type DeliverableChange = Partial<
+  Pick<DeliverableRowData, "name" | "stage" | "is_internal" | "supports" | "end_date" | "is_completed">
+>;
+
+/** Nothing was saved; `errors` says which rows are wrong ("new-0" = first new row). */
+export class DeliverableBatchError extends Error {
+  constructor(
+    message: string,
+    public errors: { row: number | string; field: string; message: string }[],
+  ) {
+    super(message);
+    Object.setPrototypeOf(this, DeliverableBatchError.prototype);
+  }
+}
+
+export async function fetchDeliverableRows(projectId: number): Promise<DeliverableRowData[]> {
+  const res = await fetch(`${BASE}/api/v2/manager/deliverables/batch/?project=${projectId}`, {
+    headers: authHeaders(),
+  });
+  if (!res.ok) throw new Error(await errMsg(res, "Deliverables failed"));
+  return (await res.json()).rows;
+}
+
+export async function saveDeliverableBatch(
+  project: number,
+  updates: ({ id: number } & DeliverableChange)[],
+  creates: DeliverableChange[],
+): Promise<{ updated: number; created: number; rows: DeliverableRowData[] }> {
+  const res = await fetch(`${BASE}/api/v2/manager/deliverables/batch/`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({ project, updates, creates }),
+  });
+  if (!res.ok) {
+    const d = await res.json().catch(() => ({}));
+    throw new DeliverableBatchError(d.error ?? `Save failed: ${res.status}`, d.errors ?? []);
+  }
+  return res.json();
+}
+
+/** Change one deliverable: any of name, stage, type, link, due date, completed. */
+export async function updateDeliverable(
   id: number,
-  payload: { name?: string; stage?: string },
+  payload: DeliverableChange,
 ): Promise<DeliverableOption> {
   const res = await fetch(`${BASE}/api/v2/manager/deliverables/${id}/`, {
     method: "PATCH",
     headers: authHeaders(),
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(await errMsg(res, "Rename failed"));
+  if (!res.ok) throw new Error(await errMsg(res, "Update failed"));
   return mapDeliverable(await res.json());
 }
 

@@ -103,6 +103,14 @@ export interface FeeCalcSummary {
   total_paid: number; // revenue collected so far
   total_outstanding: number; // yet to be collected
   completion_percentage: number; // 0-100
+  /** stage n of the fee belongs to stage n of the deliverables */
+  stages?: {
+    order: number;
+    name: string;
+    percentage: number;
+    status: string;
+    status_display: string;
+  }[];
 }
 
 /** Shape of `financials` injected by _build_financials() in project_views.py */
@@ -153,6 +161,17 @@ export interface ProjectListItem {
   agg_hours_seconds: number;
 }
 
+export interface DeliverableTask {
+  id: number;
+  name: string;
+  assigned_to: string;
+  status: string;
+  status_display: string;
+  due_date: string | null;
+  is_completed: boolean;
+  completed_at: string | null;
+}
+
 export interface DeliverableDetail {
   id: number;
   name: string;
@@ -164,6 +183,18 @@ export interface DeliverableDetail {
   is_completed: boolean;
   assigned_to_display: string;
   hours_logged: number;
+  // Optional: missing until the matching backend is deployed
+  /** our own work (client discussion, checking), not agreed with the client */
+  is_internal?: boolean;
+  /** internal work: id of the client deliverable it supports */
+  supports?: number | null;
+  /** created from the confirmed fee quote */
+  from_quote?: boolean;
+  validator_display?: string;
+  validation_date?: string | null;
+  last_worked?: string | null;
+  hours_by_person?: { name: string; hours: number }[];
+  tasks?: DeliverableTask[];
 }
 
 export interface ProjectDetail {
@@ -186,6 +217,8 @@ export interface ProjectDetail {
   total_expenses: number;
   delivered_count: number;
   deliverable_count: number;
+  /** admin or manager: may mark deliverables completed */
+  can_manage?: boolean;
   /** null when projectmoney app not installed or project has no fee setup */
   financials: ProjectFinancials | null;
 }

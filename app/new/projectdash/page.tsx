@@ -12,10 +12,12 @@ import {
   DELIVERABLE_STATUS_COLOR,
   PAYMENT_STATUS_COLOR,
 } from "@/app/new/project_api";
+import { updateDeliverable } from "@/app/new/manager_api";
 import { formatMoney, formatDate, formatHours } from "@/app/new/projectdash/utils";
 import type {
   ProjectListItem,
   ProjectDetail,
+  DeliverableDetail,
   ProjectListParams,
   OrganisationOption,
   ProjectFinancials,
@@ -85,19 +87,184 @@ function progressColor(pct: number): string {
 
 // ─── Deliverable row ───────────────────────────────────────────────────────
 
-function DeliverableRow({ d }: { d: ProjectDetail["deliverables"][0] }) {
-  const s = DELIVERABLE_STATUS_COLOR[d.status];
+const COMPLETED_BADGE = { bg: "#e8f5e9", text: "#2e7d32" };
+const OVERDUE_BADGE = { bg: "#fce4ec", text: "#c62828" };
+
+/** Local "YYYY-MM-DD", comparable with the API's date strings. */
+function todayISO(): string {
+  const n = new Date();
+  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+}
+
+function isOverdue(d: DeliverableDetail): boolean {
+  return !d.is_completed && !!d.end_date && d.end_date < todayISO();
+}
+
+function Info({ label, value }: { label: string; value: string }) {
   return (
-    <div className={styles.deliverableRow}>
-      <div>
-        <p className={styles.deliverableName}>{d.name}</p>
-        <p className={styles.deliverableDue}>Due {formatDate(d.end_date)}</p>
-      </div>
-      <span className={styles.deliverableAssignee}>{d.assigned_to_display}</span>
-      <Badge label={DELIVERABLE_STATUS_LABEL[d.status]} bg={s.bg} text={s.text} />
-      <span className={styles.deliverableHours}>
-        {d.hours_logged > 0 ? formatHours(d.hours_logged) : "—"}
-      </span>
+    <div>
+      <p className={styles.infoLabel}>{label}</p>
+      <p className={styles.infoValue}>{value}</p>
+    </div>
+  );
+}
+
+function DeliverableRow({ d, all, canManage, onChanged }: {
+  d: DeliverableDetail;
+  all: DeliverableDetail[];
+  canManage: boolean;
+  onChanged: () => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // internal work done for this deliverable, and what this one was done for
+  const linked = all.filter((x) => x.supports === d.id);
+  const linkedHours = linked.reduce((sum, x) => sum + x.hours_logged, 0);
+  const supported = d.supports ? all.find((x) => x.id === d.supports) : undefined;
+
+  const toggleCompleted = async () => {
+    const openLinked = linked.filter((x) => !x.is_completed);
+    if (!d.is_completed && openLinked.length > 0 && !window.confirm(
+      `Internal work is still open: ${openLinked.map((x) => x.name).join(", ")}. Mark "${d.name}" completed anyway?`,
+    )) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await updateDeliverable(d.id, { is_completed: !d.is_completed });
+      await onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const panelId = `deliverable-${d.id}`;
+  const overdue = isOverdue(d);
+  const statusCol = DELIVERABLE_STATUS_COLOR[d.status];
+  const tasks = d.tasks ?? [];
+  const people = d.hours_by_person ?? [];
+
+  return (
+    <div className={`${styles.deliverableItem} ${d.is_completed ? styles.deliverableItemDone : ""}`}>
+      <button
+        type="button"
+        className={styles.deliverableRow}
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-controls={panelId}
+      >
+        <span className={`${styles.doneMark} ${d.is_completed ? styles.doneMarkOn : ""}`} aria-hidden="true">
+          {d.is_completed ? "✓" : ""}
+        </span>
+        <span className={styles.deliverableMain}>
+          <span className={styles.deliverableName}>{d.name}</span>
+          <span className={styles.deliverableDue}>
+            {d.is_completed ? "Ended" : "Due"} {formatDate(d.end_date)}
+            {supported && ` · Supports ${supported.name}`}
+          </span>
+        </span>
+        <span className={styles.deliverableAssignee}>{d.assigned_to_display}</span>
+        <span className={styles.deliverableBadges}>
+          {overdue && <Badge label="Overdue" bg={OVERDUE_BADGE.bg} text={OVERDUE_BADGE.text} />}
+          {d.is_completed
+            ? <Badge label="Completed" bg={COMPLETED_BADGE.bg} text={COMPLETED_BADGE.text} />
+            : <Badge label={DELIVERABLE_STATUS_LABEL[d.status]} bg={statusCol.bg} text={statusCol.text} />}
+        </span>
+        <span className={styles.deliverableHours}>
+          {d.hours_logged > 0 ? formatHours(d.hours_logged) : "—"}
+          {linkedHours > 0 && <span className={styles.deliverableLinkedHours}>+{formatHours(linkedHours)} internal</span>}
+        </span>
+        <svg
+          className={`${styles.chevron} ${open ? styles.chevronOpen : ""}`}
+          width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"
+        >
+          <path d="M3 2l4 3-4 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+
+      {open && (
+        <div id={panelId} className={styles.deliverableDetails}>
+          <div className={styles.deliverableInfoGrid}>
+            <Info
+              label="Type"
+              value={d.is_internal ? (supported ? "Internal" : "Internal (general)") : d.from_quote ? "Client (fee quote)" : "Client"}
+            />
+            <Info label="Completed" value={d.is_completed ? "Yes" : "No"} />
+            <Info label="Status" value={DELIVERABLE_STATUS_LABEL[d.status]} />
+            <Info label="Start" value={formatDate(d.start_date)} />
+            <Info label={d.is_completed ? "End" : "Due"} value={formatDate(d.end_date)} />
+            <Info label="Assigned to" value={d.assigned_to_display} />
+            <Info label="Hours logged" value={formatHours(d.hours_logged)} />
+            {linked.length > 0 && <Info label="Internal hours" value={formatHours(linkedHours)} />}
+            {linked.length > 0 && <Info label="Total hours" value={formatHours(d.hours_logged + linkedHours)} />}
+            {supported && <Info label="Supports" value={supported.name} />}
+            {d.last_worked && <Info label="Last worked" value={formatDate(d.last_worked)} />}
+            {d.validator_display && <Info label="Validated by" value={d.validator_display} />}
+            {d.validation_date && <Info label="Validated on" value={formatDate(d.validation_date)} />}
+          </div>
+
+          {d.remarks && (
+            <div>
+              <p className={styles.infoLabel}>Remarks</p>
+              <p className={styles.deliverableRemarks}>{d.remarks}</p>
+            </div>
+          )}
+
+          {linked.length > 0 && (
+            <div>
+              <p className={styles.infoLabel}>Internal work for this</p>
+              {linked.map((x) => (
+                <div key={x.id} className={styles.deliverableSubRow}>
+                  <span>{x.is_completed ? "✓ " : ""}{x.name}</span>
+                  <span className={styles.deliverableSubMeta}>{formatHours(x.hours_logged)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {tasks.length > 0 && (
+            <div>
+              <p className={styles.infoLabel}>
+                Tasks ({tasks.filter((t) => t.is_completed).length}/{tasks.length} done)
+              </p>
+              {tasks.map((t) => (
+                <div key={t.id} className={styles.deliverableSubRow}>
+                  <span>{t.is_completed ? "✓ " : ""}{t.name} · {t.assigned_to}</span>
+                  <span className={styles.deliverableSubMeta}>
+                    {t.is_completed
+                      ? `Done ${formatDate(t.completed_at)}`
+                      : `${t.status_display} · Due ${formatDate(t.due_date)}`}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {people.length > 0 && (
+            <div>
+              <p className={styles.infoLabel}>Hours by person</p>
+              {people.map((p, i) => (
+                <div key={i} className={styles.deliverableSubRow}>
+                  <span>{p.name}</span>
+                  <span className={styles.deliverableSubMeta}>{formatHours(p.hours)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {canManage && (
+            <div>
+              <button type="button" className={styles.completeBtn} onClick={toggleCompleted} disabled={saving}>
+                {saving ? "Saving…" : d.is_completed ? "Mark not completed" : "Mark completed"}
+              </button>
+              {error && <p role="alert" className={styles.completeError}>{error}</p>}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -473,21 +640,128 @@ function OverviewTab({ project }: { project: ProjectDetail }) {
 
 // ─── Deliverables tab ──────────────────────────────────────────────────────
 
-function DeliverablesTab({ project }: { project: ProjectDetail }) {
+type DeliverableFilter = "all" | "completed" | "progress" | "not_started" | "overdue";
+
+const DELIVERABLE_FILTERS: {
+  key: DeliverableFilter; label: string; test: (d: DeliverableDetail) => boolean;
+}[] = [
+  { key: "all", label: "All", test: () => true },
+  { key: "completed", label: "Completed", test: (d) => d.is_completed },
+  { key: "progress", label: "In progress", test: (d) => !d.is_completed && d.status !== "not_started" },
+  { key: "not_started", label: "Not started", test: (d) => !d.is_completed && d.status === "not_started" },
+  { key: "overdue", label: "Overdue", test: isOverdue },
+];
+
+/** Fee share of a stage, and whether it can be billed. */
+function StageBilling({ project, stage, done }: {
+  project: ProjectDetail; stage: string; done: boolean;
+}) {
+  const fee = project.financials?.feecalc?.stages?.find((s) => String(s.order) === stage);
+  const billed = fee && fee.status !== "pending";
   return (
-    <div className={styles.deliverableList}>
-      {project.deliverables.length === 0 ? (
-        <p className={styles.emptyRow}>No deliverables yet</p>
-      ) : (
-        project.deliverables.map((d) => <DeliverableRow key={d.id} d={d} />)
+    <>
+      {fee && <span className={styles.stageFee}>{fee.percentage}% of fee</span>}
+      {billed
+        ? <Badge label={fee.status_display} bg="#e3f2fd" text="#1565c0" />
+        : done && <Badge label="Ready to bill" bg={COMPLETED_BADGE.bg} text={COMPLETED_BADGE.text} />}
+    </>
+  );
+}
+
+function DeliverablesTab({ project, onChanged }: {
+  project: ProjectDetail; onChanged: () => Promise<void>;
+}) {
+  const [filter, setFilter] = useState<DeliverableFilter>("all");
+  const internalItems = project.deliverables.filter((d) => d.is_internal);
+  const clientItems = project.deliverables.filter((d) => !d.is_internal);
+  const [internalView, setInternalView] = useState(false);
+
+  if (project.deliverables.length === 0) return <p className={styles.emptyRow}>No deliverables yet</p>;
+
+  const all = internalView ? internalItems : clientItems;
+  const done = all.filter((d) => d.is_completed).length;
+  const pct = all.length === 0 ? 0 : Math.round((done / all.length) * 100);
+  const active = DELIVERABLE_FILTERS.find((f) => f.key === filter) ?? DELIVERABLE_FILTERS[0];
+  const shown = all.filter(active.test);
+  const stages = (["1", "2", "3", "4", "5"] as const).filter((s) => shown.some((d) => d.stage === s));
+
+  return (
+    <div className={styles.tabPanel}>
+      {internalItems.length > 0 && (
+        <div className={styles.tabBar} role="group" aria-label="Client or internal deliverables">
+          {[
+            { internal: false, label: `Client ${clientItems.length}` },
+            { internal: true, label: `Internal ${internalItems.length}` },
+          ].map((v) => (
+            <button
+              key={v.label}
+              type="button"
+              aria-pressed={internalView === v.internal}
+              onClick={() => { setInternalView(v.internal); setFilter("all"); }}
+              className={`${styles.tabBtn} ${internalView === v.internal ? styles.tabBtnActive : ""}`}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
       )}
+
+      <ProgressBar pct={pct} label="Completed" sublabel={`${done} / ${all.length} (${pct}%)`} />
+
+      <div className={styles.filterChips} role="group" aria-label="Filter deliverables">
+        {DELIVERABLE_FILTERS.map((f) => (
+          <button
+            key={f.key}
+            type="button"
+            aria-pressed={filter === f.key}
+            onClick={() => setFilter(f.key)}
+            className={`${styles.filterChip} ${filter === f.key ? styles.filterChipActive : ""}`}
+          >
+            {f.label} {all.filter(f.test).length}
+          </button>
+        ))}
+      </div>
+
+      {shown.length === 0 && <p className={styles.emptyRow}>{all.length === 0 ? "No client deliverables yet" : "No deliverables match this filter"}</p>}
+
+      {stages.map((s) => {
+        const inStage = all.filter((d) => d.stage === s);
+        return (
+          <div key={s}>
+            <div className={styles.sectionHeadRow} style={{ marginBottom: 8 }}>
+              <span className={styles.stageHead}>
+                <Badge label={STAGE_LABEL[s]} bg={STAGE_COLOR[s].bg} text={STAGE_COLOR[s].text} />
+                {!internalView && (
+                  <StageBilling project={project} stage={s} done={inStage.every((d) => d.is_completed)} />
+                )}
+              </span>
+              <span className={styles.progressValue}>
+                {inStage.filter((d) => d.is_completed).length} / {inStage.length} completed
+              </span>
+            </div>
+            <div className={styles.deliverableList}>
+              {shown.filter((d) => d.stage === s).map((d) => (
+                <DeliverableRow
+                  key={d.id}
+                  d={d}
+                  all={project.deliverables}
+                  canManage={project.can_manage ?? false}
+                  onChanged={onChanged}
+                />
+              ))}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
 
 // ─── Full detail panel ─────────────────────────────────────────────────────
 
-function DetailPanel({ project }: { project: ProjectDetail }) {
+function DetailPanel({ project, onChanged }: {
+  project: ProjectDetail; onChanged: () => Promise<void>;
+}) {
   const [tab, setTab] = useState<DetailTab>("overview");
   const stageCol = STAGE_COLOR[project.current_stage];
 
@@ -509,7 +783,7 @@ function DetailPanel({ project }: { project: ProjectDetail }) {
       <TabBar active={tab} onChange={setTab} hasFinancials={project.financials !== null} />
 
       {tab === "overview" && <OverviewTab project={project} />}
-      {tab === "deliverables" && <DeliverablesTab project={project} />}
+      {tab === "deliverables" && <DeliverablesTab project={project} onChanged={onChanged} />}
       {tab === "financials" && project.financials && <FinancialsPanel f={project.financials} />}
     </div>
   );
@@ -715,6 +989,13 @@ export default function ProjectsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedParams]);
 
+  /** Refresh the open project in place, keeping the tab and open rows. */
+  const reloadDetail = async () => {
+    if (!detail) return;
+    const fresh = await fetchProjectDetail(detail.id);
+    setDetail((current) => (current?.id === fresh.id ? fresh : current));
+  };
+
   const handleCardClick = (id: number) => {
     selectProject(id);
     if (isMobile) setMobileDetailOpen(true);
@@ -773,7 +1054,7 @@ export default function ProjectsPage() {
             <DetailSkeleton />
           ) : detail ? (
             <div className={`${styles.detailCard} ${styles.detailEnter}`}>
-              <DetailPanel project={detail} />
+              <DetailPanel project={detail} onChanged={reloadDetail} />
             </div>
           ) : (
             <div className={styles.detailPlaceholder}>

@@ -47,6 +47,7 @@ export interface DeliverableOption {
   project_id: number; organisation_id: number;
   project_name: string; org_name: string;
   stage: string; stage_display: string;
+  is_internal?: boolean; supports_name?: string | null;
 }
 
 export interface MetaData {
@@ -76,6 +77,7 @@ function mapDeliverable(d: any): DeliverableOption {
     project_id: d.project_id, organisation_id: d.organisation_id,
     stage: d.stage, stage_display: d.stage_display ?? `Stage ${d.stage}`,
     project_name: d.project_name ?? "", org_name: d.org_name ?? "",
+    is_internal: d.is_internal ?? false, supports_name: d.supports_name ?? null,
   };
 }
 

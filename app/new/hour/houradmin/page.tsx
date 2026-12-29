@@ -5,7 +5,7 @@
 
 import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import DeliverableManager from "@/app/new/DeliverableManager";
-import { findSimilar } from "@/app/new/deliverable_utils";
+import { deliverableLabel, findSimilar } from "@/app/new/deliverable_utils";
 import {
   fetchMeta,
   fetchMemberWorkLogs,
@@ -411,7 +411,7 @@ function DeliverableSearchSelect({
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
     if (!terms.length) return options;
     return options.filter((d) => {
-      const hay = `${d.name ?? ""} ${projName(d)}`.toLowerCase();
+      const hay = `${deliverableLabel(d)} ${projName(d)}`.toLowerCase();
       return terms.every((t) => hay.includes(t));
     });
   }, [options, query, projects]);
@@ -439,7 +439,7 @@ function DeliverableSearchSelect({
   return (
     <div style={{ position: "relative" }}>
       <input
-        value={open ? query : (selected?.name ?? "")}
+        value={open ? query : selected ? deliverableLabel(selected) : ""}
         placeholder={
           placeholder ??
           (allLabel
@@ -524,7 +524,7 @@ function DeliverableSearchSelect({
                   textOverflow: "ellipsis",
                 }}
               >
-                {d.name}
+                {deliverableLabel(d)}
               </div>
               <div style={{ fontSize: 10, color: T.t5, marginTop: 1 }}>
                 {projName(d)}
@@ -1531,7 +1531,7 @@ function AssignmentCard({
                     >
                       {deliverables.map((d) => (
                         <option key={d.id} value={d.id}>
-                          {d.name}
+                          {deliverableLabel(d)}
                         </option>
                       ))}
                     </select>
@@ -2039,6 +2039,7 @@ function AddAssignmentForm({
   const [showNewDeliv, setShowNewDeliv] = useState(false);
   const [newDelivName, setNewDelivName] = useState("");
   const [newDelivStage, setNewDelivStage] = useState("1");
+  const [newDelivInternal, setNewDelivInternal] = useState(false);
   const [creatingDeliv, setCreatingDeliv] = useState(false);
   const [newDelivError, setNewDelivError] = useState("");
   const [dupAck, setDupAck] = useState(false);
@@ -2068,6 +2069,7 @@ function AddAssignmentForm({
     setShowNewDeliv(false);
     setNewDelivName("");
     setNewDelivStage("1");
+    setNewDelivInternal(false);
     setNewDelivError("");
     setDupAck(false);
   }
@@ -2110,6 +2112,7 @@ function AddAssignmentForm({
         project: draft.project_id,
         name: newDelivName.trim(),
         stage: newDelivStage,
+        is_internal: newDelivInternal,
       });
       setAllDelivs((prev) => [created, ...prev]);
       patch({ deliverable_id: created.id, project_id: created.project_id });
@@ -2430,6 +2433,23 @@ function AddAssignmentForm({
                     </select>
                   </div>
                 </div>
+                <label
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    fontSize: 12,
+                    color: T.t2,
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={newDelivInternal}
+                    onChange={(e) => setNewDelivInternal(e.target.checked)}
+                  />
+                  Internal work (not for client)
+                </label>
                 {liveSimilar.length > 0 && (
                   <div
                     style={{
