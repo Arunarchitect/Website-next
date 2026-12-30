@@ -12,6 +12,8 @@ export type Report = {
   organisation_name: string;
   project: number | null;
   project_name: string | null;
+  /** clients see the shared report under this deliverable; missing on an older API */
+  deliverable?: number | null;
   created_at: string;
   updated_at: string;
   shared_with_clients: boolean;

@@ -6,6 +6,7 @@ import { useIfcViewer } from "./useIfcViewer";
 import SunPanel from "./SunPanel";
 import StatsPanel from "./StatsPanel";
 import { ELEC_KINDS } from "./electrical";
+import LinearLegend from "./LinearLegend";
 import RoomPicker from "./RoomPicker";
 import type { ElecRoom, ElecStyle } from "./ifc-utils";
 import type { Api } from "./ifc-utils";
@@ -685,6 +686,23 @@ export default function IfcViewer({
                     <i />
                   </span>
                 </button>
+                <button
+                  className="ifc-row"
+                  role="switch"
+                  aria-checked={v.elec.lengths}
+                  onClick={() => v.updateElec({ lengths: !v.elec.lengths })}
+                >
+                  <span>
+                    Strip and track light lengths
+                    <small>On the labels and in both PDFs</small>
+                  </span>
+                  <span className={`ifc-switch ${v.elec.lengths ? "on" : ""}`}>
+                    <i />
+                  </span>
+                </button>
+                {v.elecData && v.elecData.linear.lights.length > 0 && (
+                  <LinearLegend data={v.elecData.linear} lengths={v.elec.lengths} />
+                )}
               </div>
               <div className="ifc-sec-row">
                 <span className="ifc-sec-label">Height to</span>
@@ -1208,7 +1226,7 @@ export default function IfcViewer({
             setAskRooms(null);
             setPdfRooms(ids);
             setMakingPdf(style);
-            await apiRef.current?.elecPdf(style, blankWalls, ids);
+            await apiRef.current?.elecPdf(style, { blankWalls, lengths: v.elec.lengths }, ids);
             setMakingPdf("");
           }}
         />

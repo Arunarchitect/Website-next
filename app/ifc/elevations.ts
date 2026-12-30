@@ -6,10 +6,10 @@ import type { ElecData, Fixture } from "./electrical";
 import { argsOf } from "./drawing";
 import type { Model } from "./drawing";
 import type { Box } from "./ifc-utils";
+import type { LinearData, LinearKind } from "./linear";
 
 // ---------- Tuning ----------
 const JOG = 0.3; // steps in the wall smaller than this (columns) do not make a wall of their own
-const FLEXIBLE = /strip|\bSL\b|cove|rope|neon/i; // LED strips; other long lights are fittings, such as track lights
 const STRAIGHT = 0.15; // metres; a long light no wider than this runs straight
 const ON_WALL = 0.3; // how far from the room's edge a point may be and still be on that wall
 const NEAR = 0.45; // furniture this close to a wall is in its picture
@@ -17,6 +17,7 @@ const DEEPEST = 2.7; // ...unless it reaches further into the room than a bed
 const SIGHT = 4; // metres around the room that can be seen through its open sides
 const OPEN_BELOW = 0.2; // with less of its length built than this, a side counts as open
 const LOW_SILL = 0.7; // windows starting lower than this leave no wall to measure from
+const PASSING = 0.3; // a strip or track light with less than this in a room is not one of its points
 const GAP_MIN = 0.3; // shorter gaps between walls are not shown as openings
 
 // ---------- Types ----------
@@ -49,6 +50,7 @@ export type CeilingPoint = {
   ys: number[];
   beside: { d: number; wall: string } | null; // LED strip: the wall it runs along, to its centre line
   length: number;
+  run: { kind: LinearKind; total: number; here: number; sure: boolean; parts: [P2, P2][] } | null; // strip or track light: its parts in this room
   h: number; // underside
 };
 export type Opening = Rect & { id: number; kind: "door" | "window"; edges: number[] }; // edges: its sides that are on this wall
@@ -93,6 +95,7 @@ export type ElecSheets = {
   loose: { f: Fixture; where: string }[]; // points outside every room
   quantities: Quantity[];
   checks: { room: number; text: string }[]; // room: id of the room it is about
+  linear: LinearData; // strip and track lights of the whole model
   lamps: { room: number; text: string }[]; // rooms whose ceiling lights are not at the ceiling
 };
 export type SheetSource = {
@@ -234,14 +237,14 @@ function hull(points: P2[]): P2[] {
   return p.length < 3 ? p : [...half(p), ...half(p.reverse())];
 }
 
-function insideOf(p: P2, l: P2[]): boolean {
+export function insideOf(p: P2, l: P2[]): boolean {
   let inside = false;
   for (let i = 0, j = l.length - 1; i < l.length; j = i++)
     if (l[i][1] > p[1] !== l[j][1] > p[1] && p[0] < ((l[j][0] - l[i][0]) * (p[1] - l[i][1])) / (l[j][1] - l[i][1]) + l[i][0])
       inside = !inside;
   return inside;
 }
-function edgeDistance(p: P2, l: P2[]): number {
+export function edgeDistance(p: P2, l: P2[]): number {
   return Math.min(
     ...l.map((a, i) => {
       const d = sub(l[(i + 1) % l.length], a);
@@ -408,7 +411,13 @@ export function readSheets({ model: m, data, boxOf, piecesOf, skip }: SheetSourc
     }
     return "";
   };
+  const linear = new Map(data.linear.lights.map((l) => [l.id, l]));
   for (const f of [...data.fixtures, ...equipment]) {
+    // A strip or track light is a point of every room it runs through.
+    const parts = linear.get(f.id)?.parts ?? [];
+    const through = drafts.filter((d) => parts.reduce((sum, p) => sum + (p.space === d.id ? p.length : 0), 0) >= PASSING);
+    through.forEach((d) => d.fixtures.push(f));
+    if (through.length) continue;
     const r = roomOf(f);
     if (r) r.fixtures.push(f);
     else loose.push({ f, where: storeyName(f.id) });
@@ -596,7 +605,8 @@ export function readSheets({ model: m, data, boxOf, piecesOf, skip }: SheetSourc
       const upright = high - low;
       const thick = Math.min(...items.map((f) => Math.min(f.box.max.x - f.box.min.x, f.box.max.z - f.box.min.z)));
       const above = high > r.top - 0.12;
-      const strip = kind === "light" && span > 1 && upright < span;
+      const light = kind === "light" ? linear.get(items[0].id) : undefined;
+      const strip = kind === "light" && (span > 1 || !!light) && upright < span;
       const hangs =
         strip ||
         (kind === "light" && high > 1.6 && (!hit || (above && upright < 0.05) || (upright < thick && span < thick * 1.5))) || // a flat disc
@@ -604,16 +614,26 @@ export function readSheets({ model: m, data, boxOf, piecesOf, skip }: SheetSourc
         (kind === "equipment" && low > 1.6 && (!hit || (above && low > 2.2)));
       if (hangs) {
         const f = items[0];
+        const parts = strip && light ? light.parts.filter((p) => p.space === r.id) : [];
+        const main = [...parts].sort((p, q) => q.length - p.length)[0];
+        const run = light && main && {
+          kind: light.kind,
+          total: light.length,
+          here: parts.reduce((sum, p) => sum + p.length, 0),
+          sure: light.sure,
+          parts: light.straight ? parts.map((p): [P2, P2] => [[p.a.x, -p.a.z], [p.b.x, -p.b.z]]) : [],
+        };
         ceiling.push({
           no: "",
           kind: strip ? "strip" : (kind as "light" | "fan" | "equipment"),
           item: f,
           poly: plan(f.id),
-          at: c,
+          at: run?.parts.length ? [(main.a.x + main.b.x) / 2, -(main.a.z + main.b.z) / 2] : c,
           xs: [],
           ys: [],
           beside: null,
-          length: span,
+          length: light?.length ?? span,
+          run: run ?? null,
           h: low,
         });
         continue;
@@ -693,7 +713,7 @@ export function readSheets({ model: m, data, boxOf, piecesOf, skip }: SheetSourc
         const v = c.poly.map((p) => dot(p, e));
         return [Math.min(...v), Math.max(...v)];
       });
-      const flexible = c.kind === "strip" && FLEXIBLE.test(`${c.item.tag} ${c.item.comment}`);
+      const flexible = c.kind === "strip" && c.run?.kind === "strip"; // other long lights are fittings, such as track lights
       const [lx, ly] = [x[1] - x[0], y[1] - y[0]];
       if (!flexible) {
         // A fitting: its middle. A long straight one, such as a track light: its centre line and both ends.
@@ -765,6 +785,7 @@ export function readSheets({ model: m, data, boxOf, piecesOf, skip }: SheetSourc
     quantities: [...total.values()].sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group) || natural(a.name, b.name)),
     checks,
     lamps,
+    linear: data.linear,
   };
 }
 

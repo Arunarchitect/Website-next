@@ -13,7 +13,7 @@ import {
   DELIVERABLE_STATUS_COLOR,
   PAYMENT_STATUS_COLOR,
 } from "@/app/new/project_api";
-import { updateDeliverable } from "@/app/new/manager_api";
+import { DeliverableBatchError, saveDeliverableBatch, updateDeliverable } from "@/app/new/manager_api";
 import { formatMoney, formatDate, formatHours } from "@/app/new/projectdash/utils";
 import type {
   ProjectListItem,
@@ -90,6 +90,7 @@ function progressColor(pct: number): string {
 // ─── Deliverable row ───────────────────────────────────────────────────────
 
 const COMPLETED_BADGE = { bg: "#e8f5e9", text: "#2e7d32" };
+const PAID_OPEN_BADGE = { bg: "#fff3e0", text: "#b45309" };
 const OVERDUE_BADGE = { bg: "#fce4ec", text: "#c62828" };
 
 /** Local "YYYY-MM-DD", comparable with the API's date strings. */
@@ -100,6 +101,14 @@ function todayISO(): string {
 
 function isOverdue(d: DeliverableDetail): boolean {
   return !d.is_completed && !!d.end_date && d.end_date < todayISO();
+}
+
+/** Agreed with the client and paid for, but not completed. */
+function paidButOpen(project: ProjectDetail): DeliverableDetail[] {
+  const paid = new Set(
+    project.financials?.feecalc?.stages?.filter((s) => s.status === "paid").map((s) => String(s.order)),
+  );
+  return project.deliverables.filter((d) => !d.is_internal && !d.is_completed && paid.has(d.stage));
 }
 
 /** Worklogs plus manual hours. */
@@ -114,13 +123,221 @@ function Info({ label, value }: { label: string; value: string }) {
   );
 }
 
-function DeliverableRow({ d, all, canManage, onChanged }: {
+/** What went wrong with a save, with the reason for each field. */
+function saveProblem(e: unknown): string {
+  const reasons = e instanceof DeliverableBatchError ? e.errors.map((x) => x.message) : [];
+  return [(e as Error).message, ...reasons].join(" ");
+}
+
+/** Change the name, stage and due date. */
+function EditDetails({ d, supported, linked, projectId, onDone, onCancel }: {
+  d: DeliverableDetail;
+  supported?: DeliverableDetail;
+  linked: DeliverableDetail[];
+  projectId: number;
+  onDone: (message: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(d.name);
+  const [stage, setStage] = useState<string>(d.stage);
+  const [due, setDue] = useState(d.end_date ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const newName = name.trim().replace(/\s+/g, " ");
+  const change = {
+    ...(newName !== d.name && { name: newName }),
+    ...(stage !== d.stage && { stage }),
+    ...(due !== (d.end_date ?? "") && { end_date: due || null }),
+  };
+  const changed = Object.keys(change).length > 0;
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      await saveDeliverableBatch(projectId, [{ id: d.id, ...change }], []);
+    } catch (err) {
+      setError(saveProblem(err));
+      setSaving(false);
+      return;
+    }
+    await onDone(`"${newName}" saved${stage !== d.stage ? `, now in Stage ${stage}` : ""}.`);
+    onCancel(); // closes the form if the row is still on the page
+  };
+
+  return (
+    <form className={styles.changeType} aria-label={`Edit ${d.name}`} onSubmit={save}>
+      <label>
+        Name
+        <input value={name} maxLength={255} required disabled={saving} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <div className={styles.editPair}>
+        <label>
+          Stage
+          <select value={stage} disabled={saving || !!supported} onChange={(e) => setStage(e.target.value)}>
+            {(["1", "2", "3", "4", "5"] as const).map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
+          </select>
+        </label>
+        <label>
+          {d.is_completed ? "End date" : "Due date"}
+          <input type="date" value={due} disabled={saving} onChange={(e) => setDue(e.target.value)} />
+        </label>
+      </div>
+      {supported && <p className={styles.manualEntryNote}>The stage follows {supported.name}, which it supports.</p>}
+      {stage !== d.stage && linked.length > 0 && (
+        <p className={styles.manualEntryNote}>
+          Internal work for this moves with it: {linked.map((x) => x.name).join(", ")}.
+        </p>
+      )}
+      <div>
+        <button type="submit" className={styles.completeBtn} disabled={saving || !changed || !newName}>
+          {saving ? "Saving…" : "Save"}
+        </button>
+        <button type="button" className={styles.manualEntryChange} onClick={onCancel} disabled={saving}>Cancel</button>
+      </div>
+      {error && <p role="alert" className={styles.completeError}>{error}</p>}
+    </form>
+  );
+}
+
+/** Client deliverables to choose from; "" is general internal work. */
+function SupportsSelect({ label, value, options, disabled, onChange }: {
+  label: string; value: string; options: DeliverableDetail[]; disabled: boolean; onChange: (v: string) => void;
+}) {
+  return (
+    <label>
+      {label}
+      <select value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Nothing (general internal work)</option>
+        {options.map((x) => <option key={x.id} value={x.id}>Stage {x.stage} · {x.name}</option>)}
+      </select>
+    </label>
+  );
+}
+
+/**
+ * Confirm changing a deliverable between client and internal. Internal work
+ * that supports it can't support an internal item, so it is moved in the same
+ * save (all or nothing).
+ */
+function ChangeType({ d, all, linked, projectId, onDone, onCancel }: {
   d: DeliverableDetail;
   all: DeliverableDetail[];
+  linked: DeliverableDetail[];
+  projectId: number;
+  onDone: (message: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [supports, setSupports] = useState("");
+  const [linkedTo, setLinkedTo] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const toInternal = !d.is_internal;
+  const clients = all.filter((x) => !x.is_internal && x.id !== d.id);
+  const supported = d.supports ? all.find((x) => x.id === d.supports) : undefined;
+  const target = clients.find((x) => String(x.id) === supports);
+  const sameStage = clients.filter((x) => x.stage === d.stage);
+  const completesStage = toInternal && !d.is_completed
+    && sameStage.length > 0 && sameStage.every((x) => x.is_completed);
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await saveDeliverableBatch(projectId, [
+        { id: d.id, is_internal: toInternal, supports: toInternal && supports ? Number(supports) : null },
+        ...(toInternal ? linked : []).map((x) => ({ id: x.id, supports: linkedTo ? Number(linkedTo) : null })),
+      ], []);
+    } catch (e) {
+      setError(saveProblem(e));
+      setSaving(false);
+      return;
+    }
+    await onDone(`"${d.name}" is now ${toInternal ? "internal" : "a client deliverable"}.`);
+    onCancel(); // closes the form if the row is still on the page
+  };
+
+  return (
+    <div className={styles.changeType} role="group" aria-label={`Change type of ${d.name}`}>
+      <p className={styles.changeTypeTitle}>
+        {toInternal ? "Make this internal?" : "Make this a client deliverable?"}
+      </p>
+      <ul>
+        {toInternal ? (
+          <>
+            <li>It no longer counts in the client&apos;s Stage {d.stage} progress. Its hours and drawings stay.</li>
+            {d.from_quote && <li className={styles.changeTypeWarn}>It comes from the client&apos;s fee quote, so the client expects it.</li>}
+            {completesStage && (
+              <li className={styles.changeTypeWarn}>
+                It is the last open item in Stage {d.stage}; the stage will then show as completed.
+              </li>
+            )}
+          </>
+        ) : (
+          <>
+            <li>
+              It will count in the client&apos;s Stage {d.stage} progress
+              {d.is_completed ? ", as completed." : ", as not completed."}
+            </li>
+            {supported && (
+              <li className={styles.changeTypeWarn}>
+                It will no longer support {supported.name}, so its {formatHours(totalHours(d))} are not added there.
+              </li>
+            )}
+          </>
+        )}
+      </ul>
+
+      {toInternal && (
+        <SupportsSelect
+          label="Which client deliverable does it support?"
+          value={supports} options={clients} disabled={saving} onChange={setSupports}
+        />
+      )}
+      {target && target.stage !== d.stage && (
+        <p className={styles.manualEntryNote}>It moves to Stage {target.stage}, with {target.name}.</p>
+      )}
+
+      {toInternal && linked.length > 0 && (
+        <>
+          <p className={styles.changeTypeWarn}>
+            Internal work supports this: {linked.map((x) => x.name).join(", ")}. It has to be moved, because internal
+            work can only support a client deliverable.
+          </p>
+          <SupportsSelect
+            label={`What should ${linked.length === 1 ? "it" : "they"} support instead?`}
+            value={linkedTo} options={clients} disabled={saving} onChange={setLinkedTo}
+          />
+        </>
+      )}
+
+      <div>
+        <button type="button" className={styles.completeBtn} onClick={save} disabled={saving}>
+          {saving ? "Saving…" : toInternal ? "Yes, make internal" : "Yes, make client"}
+        </button>
+        <button type="button" className={styles.manualEntryChange} onClick={onCancel} disabled={saving}>Cancel</button>
+      </div>
+      {error && <p role="alert" className={styles.completeError}>{error}</p>}
+    </div>
+  );
+}
+
+function DeliverableRow({ d, all, projectId, stagePaid, canManage, onChanged, onSaved }: {
+  d: DeliverableDetail;
+  /** its stage is paid but it isn't completed */
+  stagePaid: boolean;
+  all: DeliverableDetail[];
+  projectId: number;
   canManage: boolean;
   onChanged: () => Promise<void>;
+  /** reload, and show what was saved: the row may have moved */
+  onSaved: (message: string) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
+  const [panel, setPanel] = useState<"edit" | "type" | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -153,7 +370,9 @@ function DeliverableRow({ d, all, canManage, onChanged }: {
   const people = d.hours_by_person ?? [];
 
   return (
-    <div className={`${styles.deliverableItem} ${d.is_completed ? styles.deliverableItemDone : ""}`}>
+    <div
+      className={`${styles.deliverableItem} ${d.is_completed ? styles.deliverableItemDone : stagePaid ? styles.deliverableItemWarn : ""}`}
+    >
       <button
         type="button"
         className={styles.deliverableRow}
@@ -173,6 +392,7 @@ function DeliverableRow({ d, all, canManage, onChanged }: {
         </span>
         <span className={styles.deliverableAssignee}>{d.assigned_to_display}</span>
         <span className={styles.deliverableBadges}>
+          {stagePaid && <Badge label="Stage paid" bg={PAID_OPEN_BADGE.bg} text={PAID_OPEN_BADGE.text} />}
           {overdue && <Badge label="Overdue" bg={OVERDUE_BADGE.bg} text={OVERDUE_BADGE.text} />}
           {d.is_completed
             ? <Badge label="Completed" bg={COMPLETED_BADGE.bg} text={COMPLETED_BADGE.text} />
@@ -271,7 +491,29 @@ function DeliverableRow({ d, all, canManage, onChanged }: {
               <button type="button" className={styles.completeBtn} onClick={toggleCompleted} disabled={saving}>
                 {saving ? "Saving…" : d.is_completed ? "Mark not completed" : "Mark completed"}
               </button>
+              {!panel && (
+                <>
+                  <button type="button" className={styles.manualEntryChange} onClick={() => setPanel("edit")} disabled={saving}>
+                    Edit
+                  </button>
+                  <button type="button" className={styles.manualEntryChange} onClick={() => setPanel("type")} disabled={saving}>
+                    {d.is_internal ? "Make client" : "Make internal"}
+                  </button>
+                </>
+              )}
               {error && <p role="alert" className={styles.completeError}>{error}</p>}
+              {panel === "edit" && (
+                <EditDetails
+                  d={d} supported={supported} linked={linked} projectId={projectId}
+                  onDone={onSaved} onCancel={() => setPanel(null)}
+                />
+              )}
+              {panel === "type" && (
+                <ChangeType
+                  d={d} all={all} linked={linked} projectId={projectId}
+                  onDone={onSaved} onCancel={() => setPanel(null)}
+                />
+              )}
             </div>
           )}
         </div>
@@ -748,7 +990,7 @@ function OverviewTab({ project }: { project: ProjectDetail }) {
 
 // ─── Deliverables tab ──────────────────────────────────────────────────────
 
-type DeliverableFilter = "all" | "completed" | "progress" | "not_started" | "overdue";
+type DeliverableFilter = "all" | "completed" | "progress" | "not_started" | "overdue" | "paid_open";
 
 const DELIVERABLE_FILTERS: {
   key: DeliverableFilter; label: string; test: (d: DeliverableDetail) => boolean;
@@ -782,14 +1024,34 @@ function DeliverablesTab({ project, onChanged }: {
   const [filter, setFilter] = useState<DeliverableFilter>("all");
   const internalItems = project.deliverables.filter((d) => d.is_internal);
   const clientItems = project.deliverables.filter((d) => !d.is_internal);
-  const [internalView, setInternalView] = useState(false);
+  const [showInternal, setInternalView] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  // the switch is hidden when nothing is internal any more
+  const internalView = showInternal && internalItems.length > 0;
+
+  const showSaved = async (message: string) => {
+    setNotice(message);
+    try {
+      await onChanged();
+    } catch {
+      setNotice(`${message} Reload the page to see it.`);
+    }
+  };
 
   if (project.deliverables.length === 0) return <p className={styles.emptyRow}>No deliverables yet</p>;
 
   const all = internalView ? internalItems : clientItems;
+  const paidOpen = paidButOpen(project);
+  const filters = [
+    ...DELIVERABLE_FILTERS,
+    ...(!internalView && paidOpen.length > 0
+      ? [{ key: "paid_open" as const, label: "Paid, not completed", test: (d: DeliverableDetail) => paidOpen.includes(d) }]
+      : []),
+  ];
   const done = all.filter((d) => d.is_completed).length;
   const pct = all.length === 0 ? 0 : Math.round((done / all.length) * 100);
-  const active = DELIVERABLE_FILTERS.find((f) => f.key === filter) ?? DELIVERABLE_FILTERS[0];
+  // the last paid item may just have been completed, which takes its filter away
+  const active = filters.find((f) => f.key === filter) ?? filters[0];
   const shown = all.filter(active.test);
   const stages = (["1", "2", "3", "4", "5"] as const).filter((s) => shown.some((d) => d.stage === s));
 
@@ -805,7 +1067,7 @@ function DeliverablesTab({ project, onChanged }: {
               key={v.label}
               type="button"
               aria-pressed={internalView === v.internal}
-              onClick={() => { setInternalView(v.internal); setFilter("all"); }}
+              onClick={() => { setInternalView(v.internal); setFilter("all"); setNotice(null); }}
               className={`${styles.tabBtn} ${internalView === v.internal ? styles.tabBtnActive : ""}`}
             >
               {v.label}
@@ -814,16 +1076,18 @@ function DeliverablesTab({ project, onChanged }: {
         </div>
       )}
 
+      {notice && <p role="status" className={styles.typeNotice}>{notice}</p>}
+
       <ProgressBar pct={pct} label="Completed" sublabel={`${done} / ${all.length} (${pct}%)`} />
 
       <div className={styles.filterChips} role="group" aria-label="Filter deliverables">
-        {DELIVERABLE_FILTERS.map((f) => (
+        {filters.map((f) => (
           <button
             key={f.key}
             type="button"
-            aria-pressed={filter === f.key}
+            aria-pressed={active.key === f.key}
             onClick={() => setFilter(f.key)}
-            className={`${styles.filterChip} ${filter === f.key ? styles.filterChipActive : ""}`}
+            className={`${styles.filterChip} ${active.key === f.key ? styles.filterChipActive : ""}`}
           >
             {f.label} {all.filter(f.test).length}
           </button>
@@ -834,6 +1098,7 @@ function DeliverablesTab({ project, onChanged }: {
 
       {stages.map((s) => {
         const inStage = all.filter((d) => d.stage === s);
+        const open = internalView ? 0 : paidOpen.filter((d) => d.stage === s).length;
         return (
           <div key={s}>
             <div className={styles.sectionHeadRow} style={{ marginBottom: 8 }}>
@@ -841,6 +1106,9 @@ function DeliverablesTab({ project, onChanged }: {
                 <Badge label={STAGE_LABEL[s]} bg={STAGE_COLOR[s].bg} text={STAGE_COLOR[s].text} />
                 {!internalView && (
                   <StageBilling project={project} stage={s} done={inStage.every((d) => d.is_completed)} />
+                )}
+                {open > 0 && (
+                  <Badge label={`${open} not completed`} bg={PAID_OPEN_BADGE.bg} text={PAID_OPEN_BADGE.text} />
                 )}
               </span>
               <span className={styles.progressValue}>
@@ -853,8 +1121,11 @@ function DeliverablesTab({ project, onChanged }: {
                   key={d.id}
                   d={d}
                   all={project.deliverables}
+                  projectId={project.id}
+                  stagePaid={paidOpen.includes(d)}
                   canManage={project.can_manage ?? false}
                   onChanged={onChanged}
+                  onSaved={showSaved}
                 />
               ))}
             </div>
@@ -872,6 +1143,8 @@ function DetailPanel({ project, onChanged }: {
 }) {
   const [tab, setTab] = useState<DetailTab>("overview");
   const stageCol = STAGE_COLOR[project.current_stage];
+  const paidOpen = paidButOpen(project);
+  const paidStages = [...new Set(paidOpen.map((d) => d.stage))].sort();
 
   return (
     <div className={styles.tabPanel}>
@@ -887,6 +1160,18 @@ function DetailPanel({ project, onChanged }: {
           </div>
         </div>
       </div>
+
+      {paidOpen.length > 0 && (
+        <p className={styles.paidWarning}>
+          <strong>⚠ Paid but not completed:</strong>{" "}
+          {paidStages.map((s) => `${paidOpen.filter((d) => d.stage === s).length} in Stage ${s}`).join(", ")}.
+          {tab !== "deliverables" && (
+            <button type="button" className={styles.manualEntryChange} onClick={() => setTab("deliverables")}>
+              Show deliverables
+            </button>
+          )}
+        </p>
+      )}
 
       <TabBar active={tab} onChange={setTab} hasFinancials={project.financials !== null} />
 

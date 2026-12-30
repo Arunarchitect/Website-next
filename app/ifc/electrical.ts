@@ -5,6 +5,8 @@ import { argsOf, list, ref, worldPlacement } from "./drawing";
 import type { Model } from "./drawing";
 import { clamp } from "./ifc-utils";
 import type { Box, V3 } from "./ifc-utils";
+import { LINEAR, metres } from "./linear";
+import type { LinearData, LinearLight, LinearPart } from "./linear";
 import { cardArea, controlRects, inside, isShooting, keepClear, overlap, searchPlace, SPOTS, spotRect } from "./placing";
 import type { Rect } from "./placing";
 import { ceilingDistances, sideDistances } from "./sides";
@@ -22,6 +24,7 @@ const SIDES_NEAR = 6; // metres; side distances are shown for boards this close
 const CEILING_FROM = 1.7; // metres above the floor; lights and fans higher than this hang from the ceiling
 const CEILING_SIZE = 1.3; // metres; longer ones are strips, which keep their height
 const SIDES_PX = 34; // px a side distance needs on screen for its number
+const RUN_PX = 60; // px a strip or track light needs on screen for its length
 const CONTROLS =
   ".ifc-modes, .ifc-joy, .ifc-vert, .ifc-jump, .ifc-through, .ifc-zoom, .ifc-mbar, .ifc-exbar, .ifc-selbar, .ifc-status, .ifc-menus, .ifc-pop, .ifc-secbar, .ifc-sheet, .ifc-photo";
 const NS = "http://www.w3.org/2000/svg";
@@ -39,6 +42,7 @@ export type ElecOptions = {
   kinds: Record<ElecKind, boolean>;
   comments: boolean;
   sides: boolean; // distances along the wall
+  lengths: boolean; // of strip and track lights, on the labels and in the PDFs
   from: "centre" | "bottom"; // which part of the fixture the height is measured to
 };
 export const ELEC_DEFAULT: ElecOptions = {
@@ -46,6 +50,7 @@ export const ELEC_DEFAULT: ElecOptions = {
   kinds: { switches: true, sockets: true, lights: true, fans: true },
   comments: true,
   sides: true,
+  lengths: true,
   from: "centre",
 };
 export type Fixture = {
@@ -69,6 +74,7 @@ export type ElecData = {
   fixtures: Fixture[];
   floors: FloorLevel[]; // low to high
   counts: Record<ElecKind, number>;
+  linear: LinearData; // strip and track lights, with their lengths in each space
 };
 
 const KIND_OF: Record<string, ElecKind> = {
@@ -155,7 +161,7 @@ export function readElectrical(
   boxOf: (id: number) => Box | null,
   shiftZ: number, // IFC height of the renderer's Y = 0, metres
   skip: Set<number>, // demolished elements
-): ElecData {
+): Omit<ElecData, "linear"> {
   const { parent, typeOf, psets } = readRelations(m);
 
   // Finished floors: tops of the floor coverings.
@@ -273,6 +279,9 @@ type Label = {
   head: HTMLElement; // height, or distances from the walls
   ceiling: boolean;
   line: SVGPathElement;
+  light: LinearLight | null; // a strip or track light
+  at: V3; // where the card points: the middle, or the part of a long light that is in sight
+  runs: { part: LinearPart; halo: SVGPathElement; path: SVGPathElement; text: SVGTextElement; seen: boolean }[];
   dims: SVGTextElement[]; // numbers of the side distances
   seen: boolean;
   w: number;
@@ -323,12 +332,14 @@ export function createElectrical(
       l.card.remove();
       l.line.remove();
       l.dims.forEach((t) => t.remove());
+      l.runs.forEach((r) => [r.halo, r.path, r.text].forEach((el) => el.remove()));
     });
     labels = [];
     viewKey = "";
     queue = [];
     if (!data || !opts.on) return;
     layer.style.display = ""; // cards can only be measured while shown
+    const linear = new Map(data.linear.lights.map((l) => [l.id, l]));
     for (const board of groupBoards(data.fixtures.filter((f) => opts.kinds[f.kind]))) {
       const card = document.createElement("div");
       card.className = "ifc-elec";
@@ -355,6 +366,35 @@ export function createElectrical(
         if (opts.comments && f.comment) add("ifc-elec-note", f.comment, row);
         card.appendChild(row);
       }
+      const lights = board.items.flatMap((f) => linear.get(f.id) ?? []);
+      if (opts.lengths)
+        for (const l of lights) add("ifc-elec-len", `Length ${l.sure ? "" : "~"}${metres(l.length)}`, card);
+      const runs = !opts.lengths
+        ? []
+        : lights.flatMap((l) =>
+            l.parts.map((part) => {
+              const look = LINEAR[l.kind];
+              const path = (cls: string) => {
+                const el = document.createElementNS(NS, "path");
+                el.setAttribute("class", cls);
+                el.style.display = "none";
+                svg.appendChild(el);
+                return el;
+              };
+              const halo = path("ifc-elec-halo");
+              const run = path("ifc-elec-run");
+              run.style.stroke = `rgb(${look.rgb})`;
+              run.style.strokeWidth = String(look.width * 5);
+              run.style.strokeDasharray = look.dash.map((d) => d * 4).join(" ");
+              const text = document.createElementNS(NS, "text");
+              text.setAttribute("class", "ifc-elec-dim");
+              text.style.fill = `rgb(${look.rgb})`;
+              text.style.display = "none";
+              text.textContent = `${l.sure ? "" : "~"}${metres(part.length)}`;
+              svg.appendChild(text);
+              return { part, halo, path: run, text, seen: false };
+            }),
+          );
       const line = document.createElementNS(NS, "path");
       line.setAttribute("class", "ifc-elec-line");
       line.style.display = "none";
@@ -376,6 +416,9 @@ export function createElectrical(
         head,
         ceiling: false,
         line,
+        light: lights[0] ?? null,
+        at: board.at,
+        runs,
         dims,
         seen: false,
         w: 0,
@@ -421,17 +464,40 @@ export function createElectrical(
   }
 
   // Seen when nothing stands in front of it. The wall finish it is set in does not count.
+  // A long light is looked for in every space it runs through; the parts in sight get their length.
   function visible(l: Label, w: number, h: number): boolean {
-    const s = camera.projectToScreen(l.board.at, w, h);
+    if (!l.light) return sees(l, l.board.at, w, h);
+    let first: V3 | null = null;
+    const find = ({ a, b }: LinearPart) => {
+      for (const k of [0.5, 0.25, 0.75, 0.08, 0.92]) {
+        const p = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k };
+        if (sees(l, p, w, h)) return p;
+      }
+      return null;
+    };
+    for (const r of l.runs) {
+      const p = find(r.part);
+      if (!!p !== r.seen) dirty = true;
+      r.seen = !!p;
+      first ??= p;
+    }
+    if (!l.runs.length) for (const part of l.light.parts) first ??= find(part);
+    if (first && (first.x !== l.at.x || first.y !== l.at.y || first.z !== l.at.z)) {
+      l.at = first;
+      dirty = true;
+    }
+    return !!first;
+  }
+  function sees(l: Label, p: V3, w: number, h: number): boolean {
+    const s = camera.projectToScreen(p, w, h);
     // A board cut by the edge of a photo still gets its card.
     const m = isShooting(host) ? 25 : 0;
-    if (!s || s.x < -m || s.y < -m || s.x > w + m || s.y > h + m || deps.clipped(l.board.at)) return false;
+    if (!s || s.x < -m || s.y < -m || s.x > w + m || s.y > h + m || deps.clipped(p)) return false;
     const { hiddenIds, isolatedIds } = deps.view();
     if ([...l.board.ids].every((id) => hiddenIds.has(id) || (isolatedIds && !isolatedIds.has(id)))) return false;
     const hit = renderer.raycastScene(s.x, s.y, { hiddenIds, isolatedIds })?.intersection;
     // The middle of a pendant or track light can be empty air, so a miss counts as seen.
     if (!hit || l.board.ids.has(hit.expressId)) return true;
-    const p = l.board.at;
     if (Math.hypot(hit.point.x - p.x, hit.point.y - p.y, hit.point.z - p.z) <= SEE_GAP) return true;
     // Is the surface behind it? Measured along the view, which also holds for parallel projection.
     const eye = camera.getPosition();
@@ -471,7 +537,7 @@ export function createElectrical(
   const minor = (l: Label) => (/lights|fans/.test(l.board.items[0].kind) ? 1 : 0);
   const distance = (l: Label) => {
     const eye = camera.getPosition();
-    return Math.hypot(l.board.at.x - eye.x, l.board.at.y - eye.y, l.board.at.z - eye.z);
+    return Math.hypot(l.at.x - eye.x, l.at.y - eye.y, l.at.z - eye.z);
   };
 
   // Lines with end ticks and a number. Returns the path; fills `taken` so cards leave them readable.
@@ -512,6 +578,37 @@ export function createElectrical(
     return d;
   }
 
+  // A strip or track light: its line in the colour of the legend, with the length of each part in sight.
+  function drawRuns(l: Label, on: boolean, w: number, h: number, taken: Rect[]) {
+    for (const { part: { a, b }, halo, path, text, seen } of l.runs) {
+      [halo, path, text].forEach((el) => (el.style.display = "none"));
+      if (!on || !seen) continue;
+      const pts = Array.from({ length: 41 }, (_, i) => {
+        const k = i / 40;
+        return camera.projectToScreen({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k }, w, h);
+      }).filter((p): p is NonNullable<typeof p> => !!p && p.x >= 0 && p.y >= 0 && p.x <= w && p.y <= h);
+      if (pts.length < 2) continue;
+      const [p, q] = [pts[0], pts[pts.length - 1]];
+      for (const el of [halo, path]) {
+        el.setAttribute("d", `M${p.x} ${p.y}L${q.x} ${q.y}`);
+        el.style.display = "";
+      }
+      if (Math.hypot(q.x - p.x, q.y - p.y) < RUN_PX) continue;
+      // Along the line, where no other number is.
+      for (const k of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+        const x = p.x + (q.x - p.x) * k;
+        const y = p.y + (q.y - p.y) * k - 7;
+        const r = { x: x - 24, y: y - 13, w: 48, h: 18 };
+        if (taken.some((t) => overlap(r, t))) continue;
+        text.setAttribute("x", String(x));
+        text.setAttribute("y", String(y));
+        text.style.display = "";
+        taken.push(r);
+        break;
+      }
+    }
+  }
+
   function place(w: number, h: number) {
     measure(w, h);
     const taken = controlRects(host, canvas, CONTROLS);
@@ -523,12 +620,14 @@ export function createElectrical(
 
     // Boards and side distances first, for all of them: no card may cover any.
     const order = labels
-      .map((l) => ({ l, far: distance(l), s: l.seen ? camera.projectToScreen(l.board.at, w, h) : null }))
+      .map((l) => ({ l, far: distance(l), s: l.seen ? camera.projectToScreen(l.at, w, h) : null }))
       // In a photo, switch boards and sockets come before lights and fans.
       .sort((a, b) => (shooting ? minor(a.l) - minor(b.l) : 0) || a.far - b.far)
       .map(({ l, far, s }) => {
-        const keep = s && keepClear(camera, l.box, s, w, h);
+        // The box around a long light would keep half the screen clear.
+        const keep = s && keepClear(camera, l.light ? null : l.box, s, w, h);
         if (keep) taken.push(keep);
+        drawRuns(l, !!s, w, h, taken);
         return { l, s, keep, sides: drawSides(l, !!s && opts.sides && far <= SIDES_NEAR, w, h, taken) };
       });
     let shown = 0;
@@ -557,7 +656,7 @@ export function createElectrical(
         l.card.style.transform = `translate(${Math.round(rect.x)}px,${Math.round(rect.y)}px)`;
         d += `M${s.x} ${s.y}L${clamp(s.x, rect.x, rect.x + rect.w)} ${clamp(s.y, rect.y, rect.y + rect.h)}`;
         // Dimension line down to the finished floor.
-        const f = l.ceiling ? null : camera.projectToScreen({ ...l.board.at, y: l.board.floor }, w, h);
+        const f = l.ceiling ? null : camera.projectToScreen({ ...l.at, y: l.board.floor }, w, h);
         if (f) d += `M${s.x} ${s.y}L${f.x} ${f.y}M${f.x - 6} ${f.y}h12`;
       }
       l.line.setAttribute("d", d);

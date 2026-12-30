@@ -17,6 +17,7 @@ import type { ElecData, ElecOptions } from "./electrical";
 import { readSheets } from "./elevations";
 import type { Piece } from "./elevations";
 import { elecPdf } from "./elecPdf";
+import { readLinear } from "./linear";
 import { createMotion } from "./motion";
 import { createArWalk } from "./arwalk";
 import { createCapture } from "./capture";
@@ -888,12 +889,15 @@ export function useIfcViewer(file: File) {
         searchModel ??= readModel(await getText());
         if (signal.aborted) return null;
         if (!elecFound) {
-          elecFound = readElectrical(
+          const read = readElectrical(
             searchModel,
             (id) => asBox(scene.getEntityBoundingBox(id)),
             shift.z,
             layerIds.demolished,
           );
+          const source = sceneSource(scene as unknown as SceneLike);
+          const pieces = (id: number) => source.pieces(id) as Iterable<Piece> | undefined;
+          elecFound = { ...read, linear: readLinear(searchModel, read.fixtures, read.floors, pieces, layerIds.demolished) };
           elecFound.fixtures.forEach((f) => elecSkip.add(f.id));
         }
         return elecFound;
@@ -1221,7 +1225,7 @@ export function useIfcViewer(file: File) {
             return [];
           }
         },
-        elecPdf: async (style, blankWalls, rooms) => {
+        elecPdf: async (style, { blankWalls, lengths }, rooms) => {
           try {
             const read = await readRooms();
             if (!read) return;
@@ -1234,6 +1238,7 @@ export function useIfcViewer(file: File) {
               style,
               rooms,
               blankWalls,
+              lengths,
               piecesOf: (id) => source.pieces(id) as Iterable<Piece> | undefined, // with their colours
               progress: (done, all) => say(`Drawing room ${done + 1} of ${all}…`),
             });

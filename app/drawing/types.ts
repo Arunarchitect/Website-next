@@ -48,6 +48,9 @@ export interface DrawingPermissions {
 export interface DrawingDocument {
   id: number;
   deliverable_id: number;
+  /** other deliverables it also covers; only on the detail response */
+  also_for?: number[];
+  also_for_names?: string[];
   title: string;
   description: string;
   file_type: 'pdf' | 'image' | 'document' | 'dxf' | 'ifc';
@@ -100,6 +103,8 @@ export interface UserContext {
 
 export interface DrawingDocumentFormData {
   deliverable_id: number;
+  /** other deliverables of the same project that this drawing also covers */
+  also_for: number[];
   title: string;
   description: string;
   file_type: 'pdf' | 'image' | 'document' | 'dxf' | 'ifc';

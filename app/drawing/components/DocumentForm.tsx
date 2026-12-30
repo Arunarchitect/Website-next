@@ -56,6 +56,7 @@ export default function DocumentForm({
   // Form state
   const [formData, setFormData] = useState<Partial<DrawingDocumentFormData>>({
     deliverable_id: 0,
+    also_for: [],
     title: '',
     description: '',
     file_type: 'pdf',
@@ -103,6 +104,11 @@ export default function DocumentForm({
     }
   }, [isOpen]);
 
+  // A new upload starts without the extra deliverables of the previous one
+  useEffect(() => {
+    if (isOpen && !document) setFormData((f) => ({ ...f, also_for: [] }));
+  }, [isOpen, document]);
+
   // Load document data when editing
   useEffect(() => {
     if (document && isOpen) {
@@ -111,6 +117,7 @@ export default function DocumentForm({
       // Set form data from document
       setFormData({
         deliverable_id: getSafeValue(document.deliverable_id, 0) ?? 0,
+        also_for: document.also_for ?? [],
         title: getSafeValue(document.title, '') ?? '',
         description: getSafeValue(document.description, '') ?? '',
         file_type: getSafeValue(document.file_type, 'pdf') ?? 'pdf',
@@ -199,7 +206,7 @@ export default function DocumentForm({
     setSelectedDeliverableId(null);
     setProjects([]);
     setDeliverables([]);
-    setFormData({ ...formData, deliverable_id: 0 });
+    setFormData({ ...formData, deliverable_id: 0, also_for: [] });
 
     if (orgId) {
       await loadProjects(orgId);
@@ -210,7 +217,7 @@ export default function DocumentForm({
     setSelectedProjectId(projectId);
     setSelectedDeliverableId(null);
     setDeliverables([]);
-    setFormData({ ...formData, deliverable_id: 0 });
+    setFormData({ ...formData, deliverable_id: 0, also_for: [] });
 
     if (projectId) {
       await loadDeliverables(projectId);
@@ -219,7 +226,19 @@ export default function DocumentForm({
 
   const handleDeliverableChange = (deliverableId: number) => {
     setSelectedDeliverableId(deliverableId);
-    setFormData({ ...formData, deliverable_id: deliverableId });
+    setFormData({
+      ...formData,
+      deliverable_id: deliverableId,
+      also_for: (formData.also_for ?? []).filter((id) => id !== deliverableId),
+    });
+  };
+
+  const handleAlsoForToggle = (id: number) => {
+    const current = formData.also_for ?? [];
+    setFormData({
+      ...formData,
+      also_for: current.includes(id) ? current.filter((x) => x !== id) : [...current, id],
+    });
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -276,6 +295,9 @@ export default function DocumentForm({
 
       // Add all form fields
       form.append('deliverable_id', String(formData.deliverable_id));
+      // an empty value clears the list
+      if (formData.also_for?.length) formData.also_for.forEach((id) => form.append('also_for', String(id)));
+      else form.append('also_for', '');
       form.append('title', formData.title || '');
       form.append('description', formData.description || '');
       form.append('file_type', formData.file_type || 'pdf');
@@ -395,6 +417,30 @@ export default function DocumentForm({
               ))}
             </select>
           </div>
+
+          {/* Other deliverables this drawing also covers */}
+          {!!selectedDeliverableId && deliverables.length > 1 && (
+            <details className="form-group form-also">
+              <summary>
+                Also covers other deliverables
+                {formData.also_for?.length ? ` (${formData.also_for.length})` : ' (optional)'}
+              </summary>
+              <div className="form-also-list">
+                {deliverables
+                  .filter((d) => d.id !== selectedDeliverableId)
+                  .map((d) => (
+                    <label key={d.id}>
+                      <input
+                        type="checkbox"
+                        checked={(formData.also_for ?? []).includes(d.id)}
+                        onChange={() => handleAlsoForToggle(d.id)}
+                      />
+                      {d.name} {d.stage_name && `(${d.stage_name})`}
+                    </label>
+                  ))}
+              </div>
+            </details>
+          )}
 
           {/* Title */}
           <div className="form-group">

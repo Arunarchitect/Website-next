@@ -1461,6 +1461,33 @@
   cursor: not-allowed;
 }
 
+/* Other deliverables a drawing also covers */
+.form-also summary {
+  font-size: 14px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.form-also-list {
+  max-height: 220px;
+  margin-top: 8px;
+  padding: 6px 12px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #ffffff;
+}
+
+.form-also-list label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 14px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
 /* File Upload */
 .file-upload-area {
   display: flex;

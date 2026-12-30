@@ -536,6 +536,22 @@ textarea.rp-control {
   color: var(--rp-muted);
   font-size: 13px;
 }
+.rp-deliverable {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.rp-deliverable select {
+  min-width: 0;
+  max-width: 320px;
+  padding: 3px 6px;
+  border: 1px solid var(--rp-line);
+  border-radius: 6px;
+  background: var(--rp-surface);
+  color: var(--rp-ink);
+  font: inherit;
+}
 .rp-topbar-actions {
   display: flex;
   flex-wrap: wrap;

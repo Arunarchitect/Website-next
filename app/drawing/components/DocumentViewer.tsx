@@ -733,7 +733,7 @@ export default function DocumentViewer({
             </span>
             <span className="document-viewer-meta">
               <i className="ti ti-list-check" />
-              {doc.deliverable_name}
+              {[doc.deliverable_name, ...(doc.also_for_names ?? [])].join(", ")}
             </span>
             <span className="document-viewer-meta">
               <i className="ti ti-user" />

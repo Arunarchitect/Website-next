@@ -1,0 +1,52 @@
+/* Client deliverables. Colours come from .client-page in ../styles.css. Class prefix: cd- */
+
+.cd-page { padding-top: 20px; padding-bottom: 48px; }
+.cd-page * { box-sizing: border-box; }
+.cd-page > * { max-width: 920px; margin-left: auto; margin-right: auto; }
+.cd-page h1 { font-size: 28px; font-weight: 700; margin-top: 4px; margin-bottom: 18px; }
+.cd-page h2 { font-size: 18px; font-weight: 600; margin: 0; }
+.cd-page p { margin-top: 0; margin-bottom: 0; }
+.cd-page ul { list-style: none; margin: 0; padding: 0; }
+.cd-back { display: block; padding: 6px 0; color: var(--client-red); font-size: 14px; text-decoration: none; }
+.cd-back:hover { text-decoration: underline; }
+.cd-page a:focus-visible, .cd-page button:focus-visible, .cd-page select:focus-visible { outline: 2px solid var(--client-red); outline-offset: 2px; }
+
+.cd-page .cd-project { display: block; width: 100%; min-height: 44px; margin-bottom: 14px; padding: 8px 10px; border: 1px solid #C9C3B1; border-radius: 6px; background: #fff; color: var(--ink); font: inherit; }
+
+.cd-summary { padding: 16px 18px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.cd-summary p { font-size: 15px; color: var(--slate); }
+.cd-summary strong { color: var(--ink); }
+.cd-summary progress { display: block; width: 100%; height: 10px; margin: 14px 0 8px; appearance: none; border: 0; border-radius: 5px; overflow: hidden; background: #ECE8DB; }
+.cd-summary progress::-webkit-progress-bar { background: #ECE8DB; }
+.cd-summary progress::-webkit-progress-value { background: var(--teal-text); }
+.cd-summary progress::-moz-progress-bar { background: var(--teal-text); }
+
+.cd-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.cd-filters button { min-height: 40px; padding: 8px 14px; border: 1px solid #C9C3B1; border-radius: 6px; background: #fff; color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+.cd-filters button[aria-pressed="true"] { border-color: var(--client-red); background: var(--client-red); color: #fff; }
+
+.cd-stage { margin-top: 24px; }
+.cd-stage-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; font-size: 14px; color: var(--slate); }
+.cd-stage-head h2 { color: var(--ink); }
+.cd-list { border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.cd-item { padding: 12px 18px; }
+.cd-item + .cd-item { border-top: 1px solid var(--line); }
+.cd-line { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
+.cd-name { min-width: 0; font-size: 16px; overflow-wrap: anywhere; }
+.cd-state { flex-shrink: 0; padding: 3px 10px; border-radius: 4px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.cd-completed { background: var(--teal-bg); color: var(--teal-text); }
+.cd-in_progress { background: #FBF0D9; color: #6B4A00; }
+.cd-not_started { background: #ECE8DB; color: #4A473F; }
+
+.cd-files { padding-top: 4px !important; }
+.cd-files a { display: flex; align-items: baseline; gap: 10px; min-height: 36px; padding: 7px 0; color: var(--client-red); font-size: 15px; text-decoration: none; overflow-wrap: anywhere; }
+.cd-files a:hover { text-decoration: underline; }
+.cd-kind { flex: 0 0 58px; font-size: 13px; color: var(--slate); }
+
+.cd-page .cd-preview, .cd-page .cd-team { color: var(--purple-text); font-size: 14px; }
+.cd-page .cd-preview { margin-bottom: 14px; padding: 10px 14px; border-radius: 6px; background: var(--purple-bg); }
+.cd-page .cd-team { margin-top: 6px; }
+
+.cd-page .cd-note { margin-top: 14px; padding: 22px 18px; border: 1px dashed #C9C3B1; border-radius: 8px; color: var(--slate); }
+.cd-page .cd-error { margin-top: 10px; padding: 10px 14px; border: 1px solid #E5B4B0; border-radius: 6px; background: #FCEEED; color: #8C1D18; font-size: 14px; }
+.cd-error button { border: 0; background: none; padding: 4px; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }

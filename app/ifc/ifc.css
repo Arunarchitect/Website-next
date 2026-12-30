@@ -274,6 +274,26 @@ div:has(> .ifc-page) { max-width: none; margin: 0; padding: 0; }
 .ifc-elec-note { color: #c8c8d8; overflow-wrap: anywhere; }
 .ifc-elec-dim { fill: #92400e; stroke: #fff; stroke-width: 3px; paint-order: stroke; font-size: 12px; font-weight: 700; text-anchor: middle; }
 .ifc-elec-line { fill: none; stroke: #d97706; stroke-width: 1.5; }
+.ifc-elec-len { color: #f9a8d4; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ifc-elec-halo { fill: none; stroke: #fff; stroke-width: 6; stroke-linecap: round; opacity: .85; }
+.ifc-elec-run { fill: none; }
+/* Legend of the strip and track lights, with their lengths */
+.ifc-linear { padding: 6px 0 8px; font-size: 13px; }
+.ifc-linear-kind { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.ifc-linear-kind > span { flex: 1; min-width: 0; }
+.ifc-linear-kind small { color: #a8a8ba; }
+.ifc-linear-kind b, .ifc-linear-type, .ifc-linear td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ifc-linear-key { flex: none; width: 28px; height: 10px; }
+.ifc-linear-type { display: flex; justify-content: space-between; gap: 10px; padding: 1px 0 1px 36px; color: #a8a8ba; font-size: 12px; }
+.ifc-linear-type > span:first-child { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.ifc-linear summary { min-height: 34px; padding: 8px 0; color: #c7d2fe; cursor: pointer; }
+.ifc-linear summary:focus-visible { outline: 2px solid #a5b4fc; outline-offset: 2px; }
+.ifc-linear table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ifc-linear :is(th, td) { padding: 3px 0 3px 8px; font-weight: 400; text-align: right; vertical-align: top; }
+.ifc-linear :is(th, td):first-child { padding-left: 0; text-align: left; overflow-wrap: anywhere; }
+.ifc-linear thead th { color: #a8a8ba; }
+.ifc-linear .ifc-linear-storey th { padding-top: 8px; color: #fde68a; font-weight: 600; }
+.ifc-linear tfoot :is(th, td) { border-top: 1px solid rgba(255,255,255,.2); font-weight: 700; }
 /* An extra menu button: narrower ones keep clear of the tools. */
 @container viewer (min-width: 780.02px) and (max-width: 900px) { .ifc-round { width: 46px; } }
 

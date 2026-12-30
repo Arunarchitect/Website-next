@@ -74,6 +74,7 @@ function ReportEditor() {
   const [dragId, setDragId] = useState<number | null>(null);
   const [overId, setOverId] = useState<number | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
+  const [deliverables, setDeliverables] = useState<{ id: number; name: string; stage: string }[]>([]);
 
   // latest values for async code (autosave, handlers) without re-creating callbacks
   const sectionsRef = useRef<Section[]>([]);
@@ -120,6 +121,16 @@ function ReportEditor() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // what this report can be linked to; without it the choice is just not shown
+  const project = report?.project;
+  useEffect(() => {
+    if (!project) return;
+    api(`/docs/${id}/deliverables/`)
+      .then((res) => (res.ok ? res.json() : []))
+      .then(setDeliverables)
+      .catch(() => setDeliverables([]));
+  }, [id, project]);
 
   // ── autosave ────────────────────────────────────────────────────────────
 
@@ -605,6 +616,18 @@ function ReportEditor() {
     else toast("Couldn't rename the report.", "error");
   };
 
+  const saveDeliverable = async (deliverable: number | null) => {
+    const before = report?.deliverable ?? null;
+    setReport((r) => (r ? { ...r, deliverable } : r)); // show it at once
+    const res = await api(`/docs/${id}/`, {
+      method: "PATCH",
+      body: JSON.stringify({ deliverable }),
+    }).catch(() => null);
+    if (res?.ok) return toast(deliverable ? "Linked to the deliverable" : "Link removed", "success");
+    setReport((r) => (r ? { ...r, deliverable: before } : r));
+    toast("Couldn't link the report.", "error");
+  };
+
   const saveAlign = async (text_align: TextAlign) => {
     const before = report?.text_align;
     if (!report || text_align === before) return;
@@ -696,6 +719,22 @@ function ReportEditor() {
               {report.organisation_name}
               {report.project_name ? ` › ${report.project_name}` : ""}
             </span>
+            {deliverables.length > 0 && (
+              <label className="rp-crumb rp-deliverable">
+                Deliverable
+                <select
+                  value={report.deliverable ?? ""}
+                  onChange={(e) => void saveDeliverable(e.target.value ? Number(e.target.value) : null)}
+                >
+                  <option value="">Not linked</option>
+                  {deliverables.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      Stage {d.stage} · {d.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
         </div>
 

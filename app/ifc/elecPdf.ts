@@ -6,6 +6,8 @@ import { dot, planAxes, unit } from "./elevations";
 import type { CeilingPoint, ElecSheets, P2, Piece, Point, Room, Wall } from "./elevations";
 import { between, drawPicture, drawView, insidePolygon, seeAt } from "./elecPicture";
 import type { Camera, Picture, V3N } from "./elecPicture";
+import { LINEAR, LINEAR_KINDS, linearIn, linearRows, linearTotal, linearTypes, metres } from "./linear";
+import type { LinearKind, LinearSum } from "./linear";
 
 // ---------- Tuning ----------
 const W = 420; // A3 landscape, mm
@@ -26,7 +28,7 @@ const COLOR: Record<Point["kind"] | "strip" | "socket", Rgb> = {
   board: [21, 82, 173],
   socket: [190, 30, 45],
   light: [176, 104, 0],
-  strip: [176, 104, 0],
+  strip: [176, 104, 0], // long lights that are not strip or track; those have LINEAR
   fan: [15, 118, 84],
   equipment: [105, 60, 150],
 };
@@ -35,6 +37,7 @@ export type PdfOptions = {
   date: string;
   style: "flat" | "perspective";
   rooms?: Set<number>; // ids of the rooms to draw; all when left out
+  lengths: boolean; // write the lengths of strip and track lights, and add a sheet with them by room
   blankWalls: boolean; // flat set: also draw walls without electrical points
   piecesOf: (id: number) => Iterable<Piece> | undefined;
   jpeg?: (p: Picture) => string; // data URL; only needed outside a browser
@@ -176,12 +179,60 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
     doc.roundedRect(x - w / 2, y - r, w, 2 * r, r, r, "F");
     say(no, x, y + (no.length > 2 ? 0.65 : 0.8), "center");
   }
+  // Strip and track lights have a colour and line of their own; see the legend.
+  const tint = (c: CeilingPoint): Rgb => (c.run ? LINEAR[c.run.kind].rgb : COLOR[c.kind]);
+  function runLine(kind: LinearKind, a: P2, b: P2, k = 1) {
+    const { rgb, dash, width: w } = LINEAR[kind];
+    doc.setLineCap("butt");
+    stroke([255, 255, 255], (w + 0.5) * k);
+    line(...a, ...b);
+    stroke(rgb, w * k, dash);
+    line(...a, ...b);
+    doc.setLineDashPattern([], 0);
+  }
+  // The length on the line itself, where nothing else is written. Short ones are only in the lists.
+  function runLength(value: number, sure: boolean, kind: LinearKind, a: P2, b: P2, taken: Box[], size = 6.3) {
+    const t = `${sure ? "" : "~"}${metres(value)}`;
+    font(size, true);
+    const w = width(t) + 1.4;
+    const h = size * 0.42;
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    if (Math.hypot(dx, dy) < w + 3) return;
+    const turned = Math.abs(dy) > Math.abs(dx);
+    for (const k of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]) {
+      const [x, y] = [a[0] + dx * k, a[1] + dy * k];
+      const q: Box = turned ? { x: x - h / 2, y: y - w / 2, w: h, h: w } : { x: x - w / 2, y: y - h / 2, w, h };
+      if (taken.some((v) => hits(q, v, 0.2))) continue;
+      patch(t, x, y, size, LINEAR[kind].rgb, turned);
+      taken.push(q);
+      return;
+    }
+  }
+  // Legend on one line: a sample, the name, and how much of it there is here.
+  function lineKey(sum: LinearSum, x: number, y: number, most = Infinity): number {
+    const x0 = x;
+    for (const k of LINEAR_KINDS) {
+      if (!sum[k].n) continue;
+      const t = `${LINEAR[k].label}${o.lengths ? ` ${metres(sum[k].length)}` : ""}`;
+      font(7, true, LINEAR[k].rgb);
+      const w = 10 + width(t) + 5;
+      if (x > x0 && x + w > x0 + most) [x, y] = [x0, y + 3.8];
+      runLine(k, [x, y - 0.9], [x + 8.5, y - 0.9]);
+      font(7, true, LINEAR[k].rgb);
+      say(t, x + 10, y);
+      x += w;
+    }
+    return y;
+  }
+  const hasRuns = (sum: LinearSum) => LINEAR_KINDS.some((k) => sum[k].n);
   const colorOf = (p: Point): Rgb => (p.kind === "board" && p.items.every((f) => f.kind === "sockets") ? COLOR.socket : COLOR[p.kind]);
 
   function ceilingSymbol(c: CeilingPoint, to: (p: P2) => P2) {
-    const col = COLOR[c.kind];
+    const col = tint(c);
     const [x, y] = to(c.at);
-    if (c.kind === "strip") {
+    if (c.run?.parts.length) {
+      for (const [a, b] of c.run.parts) runLine(c.run.kind, to(a), to(b));
+    } else if (c.kind === "strip") {
       doc.setFillColor(...col);
       stroke(col, 0.45, [1.6, 0.9]);
       poly(c.poly.map(to), "S");
@@ -256,6 +307,9 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
     doc.circle(zero, y, 0.7, "F");
   }
 
+  const size2 = (a: P2, b: P2) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const longestOf = (c: CeilingPoint): [P2, P2] => [...c.run!.parts].sort((p, q) => size2(...q) - size2(...p))[0];
+
   // ---------- Plan of one room ----------
   function roomPlan(r: Room, area: Box) {
     const { ex, ey } = planAxes(r);
@@ -309,16 +363,23 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
     const hold = ([x, y]: P2): P2 => [Math.max(bounds.x - 3, Math.min(bounds.x + bounds.w + 3, x)), Math.max(bounds.y - 3, Math.min(bounds.y + bounds.h + 3, y))];
     const middle = (c: CeilingPoint): P2 => {
       if (c.kind !== "strip") return to(c.at);
+      // The number sits off the middle, which is for the length.
+      if (c.run?.parts.length) {
+        const [a, b] = longestOf(c).map(to);
+        return [a[0] + (b[0] - a[0]) * 0.12, a[1] + (b[1] - a[1]) * 0.12];
+      }
       const q = c.poly.map((p) => hold(to(p)));
       const mid = (i: 0 | 1) => (Math.min(...q.map((p) => p[i])) + Math.max(...q.map((p) => p[i]))) / 2;
       return [mid(0), mid(1)];
     };
     for (const c of [...r.ceiling].sort((a, b) => Number(b.kind === "strip") - Number(a.kind === "strip"))) ceilingSymbol(c, c.kind === "strip" ? (p) => hold(to(p)) : to);
     const marks = [
-      ...r.ceiling.map((c) => ({ no: c.no, at: middle(c), col: COLOR[c.kind] })),
+      ...r.ceiling.map((c) => ({ no: c.no, at: middle(c), col: tint(c) })),
       ...r.points.filter((p) => p.wall < 0).map((p) => ({ no: p.no, at: to(p.at), col: colorOf(p) })),
     ];
     marks.forEach((q) => taken.push({ x: q.at[0] - 1.2, y: q.at[1] - 1.2, w: 2.4, h: 2.4 }));
+    if (o.lengths)
+      for (const c of r.ceiling) for (const [a, b] of c.run?.parts ?? []) runLength(size2(a, b), c.run!.sure, c.run!.kind, to(a), to(b), taken);
     for (const p of r.points) {
       if (p.wall >= 0) continue;
       const [x, y] = to(p.at);
@@ -628,14 +689,15 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
         q ? at.map((v) => Math.abs(v - q.v)).sort((a, b) => a - b).map(mm).join(" - ") : "";
       for (const c of r.ceiling) {
         const more = [
-          c.kind === "strip" ? `${c.length.toFixed(2)} m long` : "",
+          c.kind === "strip" && o.lengths ? `${c.run?.sure === false ? "~" : ""}${metres(c.length)} long` : "",
+          o.lengths && c.run && c.run.total - c.run.here > 0.05 ? `${metres(c.run.here)} of it in this room` : "",
           c.xs.length + c.ys.length > 2 ? "to both ends" : "",
           c.beside ? `${mm(c.beside.d)} from wall ${c.beside.wall}` : "",
         ].filter(Boolean);
         add(
           [c.no, mm(c.h), away(c.xs, r.refX), away(c.ys, r.refY)],
           [`${[c.item.tag, ...more].join(", ")}${c.item.comment ? ` - ${c.item.comment}` : ""}`],
-          COLOR[c.kind],
+          tint(c),
         );
       }
     }
@@ -734,6 +796,8 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
       let y = M + 4;
       if (!i) {
         y = roomPlan(r, { x: M + 3, y, w: LEFT - 1, h: 150 });
+        const runs = linearIn(s.linear, r.id);
+        if (hasRuns(runs)) y = lineKey(runs, M + 3, y + 1.5, LEFT - 4) + 2.5;
         const notes: string[] = [];
         if (r.floor < -0.004) notes.push(`The floor of this room is ${mm(-r.floor)} mm below FFL. Heights are still from FFL (dashed line).`);
         const open = r.walls.filter((w) => w.open).map((w) => w.name);
@@ -874,11 +938,25 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
     say(name, at[0], at[1] + 0.95, "center");
   };
 
+  // Draws the strip and track lights over a view; returns where they are on the paper.
+  function runsIn(r: Room, to: (px: number, py: number, z: number) => P2 | null) {
+    return r.ceiling.flatMap((c) =>
+      (c.run?.parts ?? []).flatMap(([a, b]) => {
+        const pts = Array.from({ length: 61 }, (_, i) => to(a[0] + ((b[0] - a[0]) * i) / 60, a[1] + ((b[1] - a[1]) * i) / 60, Math.min(c.h, r.top - 0.01))).filter((p): p is P2 => !!p);
+        if (pts.length < 2) return [];
+        const [p, q] = [pts[0], pts[pts.length - 1]];
+        runLine(c.run!.kind, p, q);
+        return [{ c, a: p, b: q, value: size2(a, b) }];
+      }),
+    );
+  }
+
   function fromAbove(r: Room, y: number) {
     font(10, true);
     say("From above", M + 4, y + 6.8);
     font(6.5, false, GREY);
     say("ceiling lifted off; fans and lights are shown where they hang", M + 4 + 26, y + 6.8);
+    lineKey(linearIn(s.linear, r.id), M + 4 + 105, y + 6.8);
     const c = topCamera(r);
     const { box, to } = viewPicture(r, c, r.around.filter((id) => !r.lid.has(id)), y);
     const taken: Box[] = [];
@@ -889,8 +967,13 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
       letter(w.name, at);
       taken.push({ x: at[0] - 2.5, y: at[1] - 2.5, w: 5, h: 5 });
     }
+    const seen = runsIn(r, to);
+    const start = (q: CeilingPoint) => {
+      const own = seen.filter((v) => v.c === q).sort((a, b) => size2(b.a, b.b) - size2(a.a, a.b))[0];
+      return own ? ([own.a[0] + (own.b[0] - own.a[0]) * 0.12, own.a[1] + (own.b[1] - own.a[1]) * 0.12] as P2) : to(...middleOf(r, q), Math.min(q.h, r.top));
+    };
     const spots = [
-      ...r.ceiling.map((q) => ({ no: q.no, at: to(...middleOf(r, q), Math.min(q.h, r.top)), col: COLOR[q.kind] })),
+      ...r.ceiling.map((q) => ({ no: q.no, at: start(q), col: tint(q) })),
       ...r.points.filter((p) => p.kind !== "equipment" || p.wall < 0).map((p) => ({ no: p.no, at: to(p.at[0], p.at[1], p.h), col: colorOf(p) })),
     ].filter((q): q is { no: string; at: P2; col: Rgb } => !!q.at);
     for (const q of spots) {
@@ -899,6 +982,7 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
       doc.circle(q.at[0], q.at[1], 0.9, "FD");
       taken.push({ x: q.at[0] - 1.2, y: q.at[1] - 1.2, w: 2.4, h: 2.4 });
     }
+    if (o.lengths) for (const v of seen) runLength(v.value, v.c.run!.sure, v.c.run!.kind, v.a, v.b, taken);
     for (const q of spots) tagged(q.no, q.at, q.col, taken, box, true);
     const wide = W - 2 * M - PIC_W - 14;
     const left = table(rowsFor(r, wide), M + PIC_W + 10, y + 5, y + ROW - 3, wide);
@@ -909,7 +993,7 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
   }
   // A strip that runs on into other rooms is marked in the middle of its part in this one.
   function middleOf(r: Room, c: CeilingPoint): P2 {
-    if (c.kind !== "strip") return c.at;
+    if (c.kind !== "strip" || c.run?.parts.length) return c.at;
     const mid = (i: 0 | 1) => {
       const own = r.outline.map((p) => p[i]);
       const q = c.poly.map((p) => Math.max(Math.min(...own), Math.min(Math.max(...own), p[i])));
@@ -991,11 +1075,13 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
       doc.rect(b.x, b.y, b.w, b.h);
       tagged(p.no, [b.x + b.w / 2, b.y + (p.kind === "equipment" ? b.h / 2 : 0)], colorOf(p), taken, box);
     }
+    const seen = runsIn(r, to);
+    if (o.lengths) for (const v of seen) runLength(v.value, v.c.run!.sure, v.c.run!.kind, v.a, v.b, taken);
     // Fans and lights in sight; their notes are beside the view from above.
     for (const q of r.ceiling) {
       if (q.kind === "strip") continue;
       const at = to(q.at[0], q.at[1], Math.min(q.h, r.top - 0.01));
-      if (at) tagged(q.no, at, COLOR[q.kind], taken, box, true);
+      if (at) tagged(q.no, at, tint(q), taken, box, true);
     }
     const nx = M + PIC_W + 10;
     const wide = W - 2 * M - PIC_W - 14;
@@ -1036,6 +1122,14 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
         }
       }
     }
+    const sum = linearTotal({ ...s.linear, lights: [] });
+    for (const { space, sum: own } of linearRows(s.linear))
+      if (space.storey === storey)
+        for (const q of LINEAR_KINDS) {
+          sum[q].n += own[q].n;
+          sum[q].length += own[q].length;
+        }
+    lineKey(sum, M + 4, M + 6);
     const taken: Box[] = [];
     for (const r of rooms) {
       for (const c of r.ceiling) {
@@ -1050,6 +1144,9 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
         taken.push({ x: x - 1, y: y - 1, w: 2, h: 2 });
       }
     }
+    if (o.lengths)
+      for (const r of rooms)
+        for (const c of r.ceiling) for (const [a, b] of c.run?.parts ?? []) runLength(size2(a, b), c.run!.sure, c.run!.kind, to(a), to(b), taken, 5.4);
     for (const r of rooms) {
       const c = to([(Math.min(...r.outline.map((p) => p[0])) + Math.max(...r.outline.map((p) => p[0]))) / 2, (Math.min(...r.outline.map((p) => p[1])) + Math.max(...r.outline.map((p) => p[1]))) / 2]);
       font(7.5, isChosen(r.id), isChosen(r.id) ? INK : GREY);
@@ -1071,6 +1168,98 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
         leader(b, x, y, colorOf(p));
         balloon(p.no, b.x + 2.2, b.y + 1.8, colorOf(p), 1.7);
       }
+  }
+
+  // ---------- Strip and track lights: lengths by room ----------
+  function linearSheet() {
+    const total = linearTotal(s.linear);
+    const kinds = LINEAR_KINDS.filter((k) => total[k].n);
+    const rows = linearRows(s.linear);
+    const title = "Strip and track lights: lengths";
+    const info = "Whole model   |   In metres, measured in the model   |   A light that runs through several rooms is divided over them";
+    const [x, wide, col] = [M + 8, 236, 44];
+    const right = (i: number) => x + wide - (kinds.length - 1 - i) * col;
+    let y = 0;
+    const head = (more: boolean) => {
+      page(more ? `${title} (continued)` : title, info);
+      y = M + 12;
+      font(8, true);
+      say("Room", x, y);
+      kinds.forEach((k, i) => {
+        font(8, true, LINEAR[k].rgb);
+        say(LINEAR[k].label, right(i), y, "right");
+        runLine(k, [right(i) - 14, y + 2.2], [right(i), y + 2.2]);
+      });
+      y += 5;
+      stroke(INK, 0.3);
+      line(x, y, x + wide, y);
+      y += 5;
+    };
+    head(false);
+    // Totals by product, beside the table.
+    const px = x + wide + 18;
+    let py = M + 12;
+    font(10, true);
+    say("Total by type", px, py);
+    py += 7;
+    for (const k of kinds) {
+      font(8.5, true, LINEAR[k].rgb);
+      say(LINEAR[k].label, px, py);
+      say(`${metres(total[k].length)}  (${total[k].n})`, W - M - 8, py, "right");
+      py += 4.8;
+      for (const t of linearTypes(s.linear, k)) {
+        font(8);
+        const l = wrap(t.name, 72);
+        l.forEach((q, i) => say(q, px + 3, py + i * 3.8));
+        say(`${metres(t.length)}  (${t.n})`, W - M - 8, py, "right");
+        py += l.length * 3.8 + 0.8;
+      }
+      py += 3;
+    }
+    font(7, false, GREY);
+    const notes = [
+      "In brackets: how many lights. One that runs through several rooms is counted in each of them, but its length is divided.",
+      "Net lengths from the model. Add for cutting, joints and feed ends when ordering.",
+      ...(s.linear.lights.some((l) => !l.sure) ? ["~ in the drawings: a bent light without a Length property; only its longest side is known."] : []),
+    ];
+    for (const l of notes.flatMap((n) => wrap(n, W - M - 8 - px))) {
+      say(l, px, py);
+      py += 3.3;
+    }
+
+    const cells = (sum: LinearSum, bold: boolean, c: Rgb) =>
+      kinds.forEach((k, i) => {
+        font(8, bold, c);
+        say(sum[k].n ? `${sum[k].length.toFixed(2)}  (${sum[k].n})` : "-", right(i), y, "right");
+      });
+    const no = new Map(s.rooms.map((r) => [r.id, r.no]));
+    const bottom = H - M - FOOT - 8;
+    rows.forEach(({ space, sum }, i) => {
+      const fresh = i === 0 || space.storey !== rows[i - 1].space.storey;
+      if (y + (fresh ? 12 : 5) > bottom) head(true);
+      if (fresh && space.storey) {
+        y += i ? 2 : 0;
+        doc.setFillColor(235, 238, 242);
+        doc.rect(x, y - 3.6, wide, 5, "F");
+        font(8, true);
+        say(space.storey, x + 1, y);
+        y += 5.6;
+      }
+      font(8);
+      say(`${no.get(space.id) ?? ""}`, x + 1, y);
+      say(space.name, x + 9, y);
+      cells(sum, false, INK);
+      stroke([225, 225, 225], 0.12);
+      line(x, y + 1.5, x + wide, y + 1.5);
+      y += 5;
+    });
+    if (y + 8 > bottom) head(true);
+    stroke(INK, 0.3);
+    line(x, y - 2.6, x + wide, y - 2.6);
+    y += 1.6;
+    font(9, true);
+    say("Total", x + 1, y);
+    cells(total, true, INK);
   }
 
   // ---------- Cover ----------
@@ -1134,7 +1323,9 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
     const demo = (kind: CeilingPoint["kind"], a: number, b: number) => (cx: number, cy: number) =>
       ceilingSymbol({ kind, at: [cx, cy], poly: [[cx - a, cy - b], [cx + a, cy - b], [cx + a, cy + b], [cx - a, cy + b]] } as CeilingPoint, (p) => p);
     key(demo("light", 1, 1), "Light");
-    key(demo("strip", 4, 0.1), "LED strip or track light");
+    const all = linearTotal(s.linear);
+    for (const k of LINEAR_KINDS)
+      if (all[k].n) key((cx, cy) => runLine(k, [cx - 4, cy], [cx + 4, cy]), `${LINEAR[k].label}${o.lengths ? `: ${metres(all[k].length)} in ${all[k].n} light${all[k].n > 1 ? "s" : ""}, whole model` : ""}`);
     key(demo("fan", 2.2, 2.2), "Fan or exhaust");
     key(demo("equipment", 3, 1.4), "Equipment: AC unit, TV, cooker hood, water heater (E on walls)");
     key((cx, cy) => balloon("C1", cx, cy, COLOR.light), "Point at the ceiling, set out on the room plan");
@@ -1217,6 +1408,7 @@ export async function elecPdf(s: ElecSheets, o: PdfOptions): Promise<jsPDF> {
   const first = new Map<number, number>(); // room -> its page
   const floors = [...new Set(s.rooms.map((r) => r.storey))];
   for (const f of floors) floorPlan(f, s.rooms.filter((r) => r.storey === f));
+  if (o.lengths && s.linear.lights.length) linearSheet();
   for (const [i, r] of chosen.entries()) {
     o.progress?.(i, chosen.length);
     await new Promise((done) => setTimeout(done)); // keeps the page alive

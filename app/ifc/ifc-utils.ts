@@ -92,7 +92,7 @@ export type Api = {
   voice(on: boolean): void; // speaker for Explain and Identify
   electrical(o: ElecOptions): void; // labels on switches, sockets, lights
   elecRooms(): Promise<ElecRoom[]>; // rooms with electrical points, to choose from
-  elecPdf(style: ElecStyle, blankWalls: boolean, rooms: Set<number>): Promise<void>; // those rooms as a PDF
+  elecPdf(style: ElecStyle, o: { blankWalls: boolean; lengths: boolean }, rooms: Set<number>): Promise<void>; // those rooms as a PDF
   stats(): Promise<StatsData | null>; // spaces, zones, areas for the Space stats panel
   showIds(ids: number[], isolate: boolean): void; // highlight (or isolate) and frame
   zoneColors(m: Map<number, [number, number, number, number]> | null): void;
