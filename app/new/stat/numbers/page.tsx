@@ -83,7 +83,11 @@ const T = {
   teal: "#2ec4b6",
 };
 
-const AVAILABLE_YEARS = [2022, 2023, 2024, 2025, 2026];
+const FIRST_YEAR = 2022;
+const AVAILABLE_YEARS = Array.from(
+  { length: new Date().getFullYear() - FIRST_YEAR + 1 },
+  (_, i) => FIRST_YEAR + i,
+);
 
 // ─── Calendar ─────────────────────────────────────────────────────────────────
 function CalGrid({
@@ -723,7 +727,10 @@ export default function RevenueExpensePage() {
   const [selDates, setSelDates] = useState<Set<string>>(new Set());
   const [activeDates, setActiveDates] = useState<Set<string>>(new Set());
   const [selMonth, setSelMonth] = useState<number | null>(null);
-  const [selYear, setSelYear] = useState<number>(new Date().getFullYear());
+  // null = all years
+  const [selYear, setSelYear] = useState<number | null>(
+    new Date().getFullYear(),
+  );
   const [rangeFrom, setRangeFrom] = useState<string>("");
   const [rangeTo, setRangeTo] = useState<string>("");
   const [filterMode, setFilterMode] = useState<
@@ -782,13 +789,13 @@ export default function RevenueExpensePage() {
       if (rangeFrom) params.from = rangeFrom;
       if (rangeTo) params.to = rangeTo;
     } else if (filterMode === "month") {
-      params.year = selYear;
+      params.year = selYear ?? undefined;
       params.month = selMonth !== null ? selMonth + 1 : undefined;
     } else if (filterMode === "calendar") {
       if (dateFrom) params.from = dateFrom;
       if (dateTo) params.to = dateTo;
     } else {
-      params.year = selYear;
+      params.year = selYear ?? undefined;
     }
 
     // Fetch balance sheet + taxes in parallel (same pattern as pie page)
@@ -965,11 +972,17 @@ export default function RevenueExpensePage() {
       setFilterMode("none");
     } else {
       setSelMonth(idx);
+      setSelYear((y) => y ?? new Date().getFullYear()); // a month needs a year
       setFilterMode("month");
       setSelDates(new Set());
       setRangeFrom("");
       setRangeTo("");
     }
+  };
+  const selectYear = (y: number | null) => {
+    setSelYear(y);
+    // a year replaces a date range or picked dates; "All" also drops the month
+    if (filterMode !== "month" || y === null) clearDateFilters();
   };
   const prevMonth = () => {
     if (calMonth === 0) {
@@ -1249,14 +1262,14 @@ export default function RevenueExpensePage() {
           Year
         </div>
         <div style={{ display: "flex", gap: 3, flexWrap: "wrap" }}>
-          {AVAILABLE_YEARS.map((y) => {
+          {[null, ...AVAILABLE_YEARS].map((y) => {
             const active =
               selYear === y &&
               (filterMode === "month" || filterMode === "none");
             return (
               <button
-                key={y}
-                onClick={() => setSelYear(y)}
+                key={y ?? "all"}
+                onClick={() => selectYear(y)}
                 style={{
                   flex: "1 1 0",
                   background: active ? T.acLight : "transparent",
@@ -1274,7 +1287,7 @@ export default function RevenueExpensePage() {
                       : 1,
                 }}
               >
-                {y}
+                {y ?? "All"}
               </button>
             );
           })}
@@ -2216,6 +2229,43 @@ export default function RevenueExpensePage() {
               }}
             >
               ⚠ {error}
+            </div>
+          )}
+
+          {/* The page opens on the current year, so say so on both tabs */}
+          {filterMode === "none" && selYear !== null && (
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: 8,
+                padding: "8px 14px",
+                borderRadius: 8,
+                background: T.acLight,
+                border: `1px solid ${T.acMid}`,
+                fontSize: 12,
+                color: T.acText,
+                fontWeight: 500,
+              }}
+            >
+              Showing {selYear} only
+              <button
+                onClick={() => selectYear(null)}
+                style={{
+                  marginLeft: "auto",
+                  background: "none",
+                  border: "none",
+                  color: T.acText,
+                  cursor: "pointer",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  textDecoration: "underline",
+                  padding: "2px 4px",
+                }}
+              >
+                Show all years
+              </button>
             </div>
           )}
 

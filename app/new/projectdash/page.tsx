@@ -5,7 +5,7 @@ import {
   fetchProjects,
   fetchProjectDetail,
   fetchProjectOrganisations,
-  linkManualHours,
+  moveManualHours,
   hoursFromListItem,
   STAGE_LABEL,
   STAGE_COLOR,
@@ -24,6 +24,7 @@ import type {
   ProjectFinancials,
   FeeStage,
   FeeCalcSummary,
+  ManualHoursEntry,
   DetailTab,
 } from "@/app/new/projectdash/types";
 import styles from "@/app/new/projectdash/project.module.css";
@@ -344,27 +345,114 @@ function FeeCalcPanel({ f }: { f: FeeCalcSummary }) {
   );
 }
 
+// ─── Manual hours entry ──────────────────────────────────────────────────
+
+/** One entry; managers can move all or part of its hours to a deliverable. */
+function ManualEntryRow({ e, project, onChanged }: {
+  e: ManualHoursEntry; project: ProjectDetail; onChanged: () => Promise<void>;
+}) {
+  const total = Number(e.hours);
+  const current = e.deliverable ? String(e.deliverable) : "";
+  const [editing, setEditing] = useState(false);
+  const [target, setTarget] = useState(current);
+  const [hours, setHours] = useState(String(total));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const amount = Number(hours);
+  const valid = amount >= 0.01 && amount <= total;
+  const left = Math.round((total - amount) * 100) / 100;
+
+  const start = () => {
+    setTarget(current);
+    setHours(String(total));
+    setError(null);
+    setEditing(true);
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await moveManualHours(project.id, e.id, target ? Number(target) : null, amount);
+      await onChanged();
+      setEditing(false);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className={styles.manualEntryRow}>
+      <div>
+        <span className={styles.manualEntryUser}>{e.user_display}</span>
+        {e.remarks && <span className={styles.manualEntryRemark}>{e.remarks}</span>}
+        {!editing && (
+          <p className={styles.manualEntryFor}>
+            {e.deliverable_name ?? "No deliverable yet"}
+            {project.can_manage && (
+              <button type="button" className={styles.manualEntryChange} onClick={start}>Change</button>
+            )}
+          </p>
+        )}
+        {editing && (
+          <div className={styles.manualEntryEdit}>
+            <label>
+              Move
+              <input
+                type="number" min="0.01" max={total} step="any" value={hours}
+                aria-label="Hours to move" disabled={saving}
+                onChange={(ev) => setHours(ev.target.value)}
+              />
+              of {formatHours(total)} to
+            </label>
+            <select
+              aria-label="Deliverable" value={target} disabled={saving}
+              onChange={(ev) => setTarget(ev.target.value)}
+            >
+              <option value="">No deliverable yet</option>
+              {project.deliverables.map((d) => (
+                <option key={d.id} value={d.id}>
+                  Stage {d.stage} · {d.name}{d.is_internal ? " (internal)" : ""}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button" className={styles.completeBtn} onClick={save}
+              disabled={saving || !valid || target === current}
+            >
+              {saving ? "Saving…" : "Save"}
+            </button>
+            <button type="button" className={styles.manualEntryChange} onClick={() => setEditing(false)} disabled={saving}>
+              Cancel
+            </button>
+            {!valid && <p className={styles.completeError}>Enter between 0.01 and {total} hours.</p>}
+            {valid && left > 0 && target !== current && (
+              <p className={styles.manualEntryNote}>
+                {formatHours(left)} stays with {e.deliverable_name ?? "no deliverable"}.
+              </p>
+            )}
+            {error && <p role="alert" className={styles.completeError}>{error}</p>}
+          </div>
+        )}
+      </div>
+      <span className={styles.manualEntryDate}>
+        {formatDate(e.start_date)}
+        {e.end_date && e.end_date !== e.start_date ? ` – ${formatDate(e.end_date)}` : ""}
+      </span>
+      <span className={styles.manualEntryHours}>{formatHours(total)}</span>
+    </div>
+  );
+}
+
 // ─── Financials panel ────────────────────────────────────────────────────
 
 function FinancialsPanel({ f, project, onChanged }: {
   f: ProjectFinancials; project: ProjectDetail; onChanged: () => Promise<void>;
 }) {
-  const [linkError, setLinkError] = useState<string | null>(null);
-  const [linking, setLinking] = useState<number | null>(null);
   const notLinked = f.hours.manual_entries.filter((e) => !e.deliverable).length;
-
-  const link = async (entryId: number, deliverableId: number | null) => {
-    setLinking(entryId);
-    setLinkError(null);
-    try {
-      await linkManualHours(project.id, entryId, deliverableId);
-      await onChanged();
-    } catch (e) {
-      setLinkError((e as Error).message);
-    } finally {
-      setLinking(null);
-    }
-  };
 
   const [hoursExpanded, setHoursExpanded] = useState(false);
   const [billingExpanded, setBillingExpanded] = useState(false);
@@ -400,39 +488,10 @@ function FinancialsPanel({ f, project, onChanged }: {
             {hoursExpanded && (
               <div className={styles.manualEntryList}>
                 {f.hours.manual_entries.map((e) => (
-                  <div key={e.id} className={styles.manualEntryRow}>
-                    <div>
-                      <span className={styles.manualEntryUser}>{e.user_display}</span>
-                      {e.remarks && <span className={styles.manualEntryRemark}>{e.remarks}</span>}
-                      {project.can_manage ? (
-                        <select
-                          className={styles.manualEntryLink}
-                          aria-label={`Deliverable for ${e.user_display}, ${formatDate(e.start_date)}`}
-                          value={e.deliverable ?? ""}
-                          disabled={linking !== null}
-                          onChange={(ev) => link(e.id, ev.target.value ? Number(ev.target.value) : null)}
-                        >
-                          <option value="">No deliverable yet</option>
-                          {project.deliverables.map((d) => (
-                            <option key={d.id} value={d.id}>
-                              Stage {d.stage} · {d.name}{d.is_internal ? " (internal)" : ""}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        e.deliverable_name && <span className={styles.manualEntryRemark}>{e.deliverable_name}</span>
-                      )}
-                    </div>
-                    <span className={styles.manualEntryDate}>
-                      {formatDate(e.start_date)}
-                      {e.end_date && e.end_date !== e.start_date ? ` – ${formatDate(e.end_date)}` : ""}
-                    </span>
-                    <span className={styles.manualEntryHours}>{formatHours(Number(e.hours))}</span>
-                  </div>
+                  <ManualEntryRow key={e.id} e={e} project={project} onChanged={onChanged} />
                 ))}
               </div>
             )}
-            {linkError && <p role="alert" className={styles.completeError}>{linkError}</p>}
           </div>
         )}
       </div>

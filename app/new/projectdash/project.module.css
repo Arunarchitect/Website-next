@@ -928,11 +928,32 @@
   }
 }
 
-.manualEntryLink {
-  display: block;
-  margin-top: 5px;
+.manualEntryFor { margin: 4px 0 0; font-size: 12px; color: var(--ink-soft); }
+
+.manualEntryChange {
+  margin-left: 8px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: var(--font-body);
+  cursor: pointer;
+}
+
+.manualEntryEdit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--ink-soft);
+}
+.manualEntryEdit input,
+.manualEntryEdit select {
   max-width: 100%;
-  padding: 4px 6px;
+  padding: 5px 7px;
   border: 1px solid var(--line-strong);
   border-radius: 6px;
   background: var(--card);
@@ -940,6 +961,9 @@
   font-size: 12px;
   font-family: var(--font-body);
 }
+.manualEntryEdit input { width: 84px; margin: 0 6px; }
+.manualEntryEdit p { flex-basis: 100%; margin: 0; }
+.manualEntryNote { font-size: 12px; color: var(--muted); }
 
 .manualEntryUser { font-weight: 600; color: #222222; }
 .manualEntryRemark { color: var(--faint); margin-left: 6px; font-size: 11px; }
