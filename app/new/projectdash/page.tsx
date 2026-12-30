@@ -5,6 +5,7 @@ import {
   fetchProjects,
   fetchProjectDetail,
   fetchProjectOrganisations,
+  linkManualHours,
   hoursFromListItem,
   STAGE_LABEL,
   STAGE_COLOR,
@@ -100,6 +101,9 @@ function isOverdue(d: DeliverableDetail): boolean {
   return !d.is_completed && !!d.end_date && d.end_date < todayISO();
 }
 
+/** Worklogs plus manual hours. */
+const totalHours = (d: DeliverableDetail) => d.hours_logged + (d.manual_hours ?? 0);
+
 function Info({ label, value }: { label: string; value: string }) {
   return (
     <div>
@@ -121,7 +125,7 @@ function DeliverableRow({ d, all, canManage, onChanged }: {
 
   // internal work done for this deliverable, and what this one was done for
   const linked = all.filter((x) => x.supports === d.id);
-  const linkedHours = linked.reduce((sum, x) => sum + x.hours_logged, 0);
+  const linkedHours = linked.reduce((sum, x) => sum + totalHours(x), 0);
   const supported = d.supports ? all.find((x) => x.id === d.supports) : undefined;
 
   const toggleCompleted = async () => {
@@ -174,7 +178,7 @@ function DeliverableRow({ d, all, canManage, onChanged }: {
             : <Badge label={DELIVERABLE_STATUS_LABEL[d.status]} bg={statusCol.bg} text={statusCol.text} />}
         </span>
         <span className={styles.deliverableHours}>
-          {d.hours_logged > 0 ? formatHours(d.hours_logged) : "—"}
+          {totalHours(d) > 0 ? formatHours(totalHours(d)) : "—"}
           {linkedHours > 0 && <span className={styles.deliverableLinkedHours}>+{formatHours(linkedHours)} internal</span>}
         </span>
         <svg
@@ -198,8 +202,11 @@ function DeliverableRow({ d, all, canManage, onChanged }: {
             <Info label={d.is_completed ? "End" : "Due"} value={formatDate(d.end_date)} />
             <Info label="Assigned to" value={d.assigned_to_display} />
             <Info label="Hours logged" value={formatHours(d.hours_logged)} />
+            {!!d.manual_hours && <Info label="Manual hours" value={formatHours(d.manual_hours)} />}
             {linked.length > 0 && <Info label="Internal hours" value={formatHours(linkedHours)} />}
-            {linked.length > 0 && <Info label="Total hours" value={formatHours(d.hours_logged + linkedHours)} />}
+            {(linked.length > 0 || !!d.manual_hours) && (
+              <Info label="Total hours" value={formatHours(totalHours(d) + linkedHours)} />
+            )}
             {supported && <Info label="Supports" value={supported.name} />}
             {d.last_worked && <Info label="Last worked" value={formatDate(d.last_worked)} />}
             {d.validator_display && <Info label="Validated by" value={d.validator_display} />}
@@ -219,7 +226,7 @@ function DeliverableRow({ d, all, canManage, onChanged }: {
               {linked.map((x) => (
                 <div key={x.id} className={styles.deliverableSubRow}>
                   <span>{x.is_completed ? "✓ " : ""}{x.name}</span>
-                  <span className={styles.deliverableSubMeta}>{formatHours(x.hours_logged)}</span>
+                  <span className={styles.deliverableSubMeta}>{formatHours(totalHours(x))}</span>
                 </div>
               ))}
             </div>
@@ -249,7 +256,10 @@ function DeliverableRow({ d, all, canManage, onChanged }: {
               {people.map((p, i) => (
                 <div key={i} className={styles.deliverableSubRow}>
                   <span>{p.name}</span>
-                  <span className={styles.deliverableSubMeta}>{formatHours(p.hours)}</span>
+                  <span className={styles.deliverableSubMeta}>
+                    {formatHours(p.hours)}
+                    {!!p.manual && (p.manual >= p.hours ? " (manual)" : ` (${formatHours(p.manual)} manual)`)}
+                  </span>
                 </div>
               ))}
             </div>
@@ -336,7 +346,26 @@ function FeeCalcPanel({ f }: { f: FeeCalcSummary }) {
 
 // ─── Financials panel ────────────────────────────────────────────────────
 
-function FinancialsPanel({ f }: { f: ProjectFinancials }) {
+function FinancialsPanel({ f, project, onChanged }: {
+  f: ProjectFinancials; project: ProjectDetail; onChanged: () => Promise<void>;
+}) {
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [linking, setLinking] = useState<number | null>(null);
+  const notLinked = f.hours.manual_entries.filter((e) => !e.deliverable).length;
+
+  const link = async (entryId: number, deliverableId: number | null) => {
+    setLinking(entryId);
+    setLinkError(null);
+    try {
+      await linkManualHours(project.id, entryId, deliverableId);
+      await onChanged();
+    } catch (e) {
+      setLinkError((e as Error).message);
+    } finally {
+      setLinking(null);
+    }
+  };
+
   const [hoursExpanded, setHoursExpanded] = useState(false);
   const [billingExpanded, setBillingExpanded] = useState(false);
 
@@ -365,6 +394,7 @@ function FinancialsPanel({ f }: { f: ProjectFinancials }) {
                 <path d="M3 2l4 3-4 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
               {f.hours.manual_entries.length} manual {f.hours.manual_entries.length === 1 ? "entry" : "entries"}
+              {notLinked > 0 && ` · ${notLinked} without a deliverable`}
             </button>
 
             {hoursExpanded && (
@@ -374,6 +404,24 @@ function FinancialsPanel({ f }: { f: ProjectFinancials }) {
                     <div>
                       <span className={styles.manualEntryUser}>{e.user_display}</span>
                       {e.remarks && <span className={styles.manualEntryRemark}>{e.remarks}</span>}
+                      {project.can_manage ? (
+                        <select
+                          className={styles.manualEntryLink}
+                          aria-label={`Deliverable for ${e.user_display}, ${formatDate(e.start_date)}`}
+                          value={e.deliverable ?? ""}
+                          disabled={linking !== null}
+                          onChange={(ev) => link(e.id, ev.target.value ? Number(ev.target.value) : null)}
+                        >
+                          <option value="">No deliverable yet</option>
+                          {project.deliverables.map((d) => (
+                            <option key={d.id} value={d.id}>
+                              Stage {d.stage} · {d.name}{d.is_internal ? " (internal)" : ""}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        e.deliverable_name && <span className={styles.manualEntryRemark}>{e.deliverable_name}</span>
+                      )}
                     </div>
                     <span className={styles.manualEntryDate}>
                       {formatDate(e.start_date)}
@@ -384,6 +432,7 @@ function FinancialsPanel({ f }: { f: ProjectFinancials }) {
                 ))}
               </div>
             )}
+            {linkError && <p role="alert" className={styles.completeError}>{linkError}</p>}
           </div>
         )}
       </div>
@@ -784,7 +833,9 @@ function DetailPanel({ project, onChanged }: {
 
       {tab === "overview" && <OverviewTab project={project} />}
       {tab === "deliverables" && <DeliverablesTab project={project} onChanged={onChanged} />}
-      {tab === "financials" && project.financials && <FinancialsPanel f={project.financials} />}
+      {tab === "financials" && project.financials && (
+        <FinancialsPanel f={project.financials} project={project} onChanged={onChanged} />
+      )}
     </div>
   );
 }

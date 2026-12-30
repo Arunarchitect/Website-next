@@ -89,6 +89,21 @@ export async function fetchProjectDetail(pk: number): Promise<ProjectDetail> {
   return res.json();
 }
 
+/** Say which deliverable a manual hours entry was for (null = not linked). */
+export async function linkManualHours(
+  projectId: number, entryId: number, deliverableId: number | null
+): Promise<void> {
+  const res = await fetch(`${BASE}/api/v2/projectmoney/${projectId}/manual-hours/${entryId}/`, {
+    method: "PUT",
+    headers: authHeaders(),
+    body: JSON.stringify({ deliverable_id: deliverableId }),
+  });
+  if (!res.ok) {
+    const d = await res.json().catch(() => ({}));
+    throw new Error(d.detail ?? `Update failed: ${res.status}`);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Domain helpers
 // ---------------------------------------------------------------------------

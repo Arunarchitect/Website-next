@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import * as api from "./billsApi";
 import { C } from "../feecalc/feeCalcTypes";
+import { fetchDeliverableRows, type DeliverableRowData } from "@/app/new/manager_api";
 import { Btn, Msg, errText, input, money } from "./ui";
 
 export interface HourlyPerson {
@@ -43,6 +44,8 @@ export default function HourlyPeople({ h, currency, calcId, templateId, projectI
   const [endDate, setEndDate] = useState("");
   const [hrs, setHrs] = useState("");
   const [remarks, setRemarks] = useState("");
+  const [deliverables, setDeliverables] = useState<DeliverableRowData[]>([]);
+  const [deliverable, setDeliverable] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -58,6 +61,11 @@ export default function HourlyPeople({ h, currency, calcId, templateId, projectI
       })
       .catch(() => {});
   }, [adding, orgId, h.people]);
+
+  useEffect(() => {
+    if (!adding || !projectId) return;
+    fetchDeliverableRows(projectId).then(setDeliverables).catch(() => setDeliverables([]));
+  }, [adding, projectId]);
 
   async function run(fn: () => Promise<unknown>, after: () => void) {
     setBusy(true); setErr(null);
@@ -82,9 +90,9 @@ export default function HourlyPeople({ h, currency, calcId, templateId, projectI
   const saveHours = () => run(
     () => api.call(`/api/v2/projectmoney/${projectId}/manual-hours/`, {
       method: "POST",
-      body: JSON.stringify({ user_id: Number(who), start_date: date, end_date: endDate || null, hours: hrs, remarks }),
+      body: JSON.stringify({ user_id: Number(who), start_date: date, end_date: endDate || null, hours: hrs, remarks, deliverable_id: deliverable ? Number(deliverable) : null }),
     }),
-    () => { setAdding(false); setHrs(""); setRemarks(""); setEndDate(""); onChanged("hours"); },
+    () => { setAdding(false); setHrs(""); setRemarks(""); setEndDate(""); setDeliverable(""); onChanged("hours"); },
   );
 
   return (
@@ -166,6 +174,15 @@ export default function HourlyPeople({ h, currency, calcId, templateId, projectI
               style={{ ...input, width: 200, display: "block", marginTop: 3, padding: "6px 8px", fontSize: 13 }}>
               <option value="">Select…</option>
               {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          </label>
+          <label style={{ fontSize: 12, color: C.t3, fontWeight: 600 }}>Deliverable
+            <select name="deliverable_id" value={deliverable} onChange={(e) => setDeliverable(e.target.value)}
+              style={{ ...input, width: 240, display: "block", marginTop: 3, padding: "6px 8px", fontSize: 13 }}>
+              <option value="">Not decided yet</option>
+              {deliverables.map((d) => (
+                <option key={d.id} value={d.id}>Stage {d.stage} · {d.name}{d.is_internal ? " (internal)" : ""}</option>
+              ))}
             </select>
           </label>
           <label style={{ fontSize: 12, color: C.t3, fontWeight: 600 }}>{endDate ? "From" : "Date"}

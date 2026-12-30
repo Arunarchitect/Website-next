@@ -928,6 +928,19 @@
   }
 }
 
+.manualEntryLink {
+  display: block;
+  margin-top: 5px;
+  max-width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-family: var(--font-body);
+}
+
 .manualEntryUser { font-weight: 600; color: #222222; }
 .manualEntryRemark { color: var(--faint); margin-left: 6px; font-size: 11px; }
 .manualEntryDate { color: #888888; font-size: 11px; font-family: var(--font-mono); }

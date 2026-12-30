@@ -79,6 +79,8 @@ export interface ManualHoursEntry {
   end_date: string | null;
   hours: number;
   remarks: string | null;
+  deliverable?: number | null;
+  deliverable_name?: string | null;
 }
 
 export interface BillingBreakdownItem {
@@ -183,6 +185,8 @@ export interface DeliverableDetail {
   is_completed: boolean;
   assigned_to_display: string;
   hours_logged: number;
+  /** hours without worklogs, e.g. from an old timesheet */
+  manual_hours?: number;
   // Optional: missing until the matching backend is deployed
   /** our own work (client discussion, checking), not agreed with the client */
   is_internal?: boolean;
@@ -193,7 +197,7 @@ export interface DeliverableDetail {
   validator_display?: string;
   validation_date?: string | null;
   last_worked?: string | null;
-  hours_by_person?: { name: string; hours: number }[];
+  hours_by_person?: { name: string; hours: number; manual?: number }[];
   tasks?: DeliverableTask[];
 }
 
