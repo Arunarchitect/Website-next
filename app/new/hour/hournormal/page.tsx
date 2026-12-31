@@ -28,6 +28,7 @@ import {
 import { deliverableLabel } from "@/app/new/deliverable_utils";
 
 import WorklogPDFButton from "@/app/new/hour/hournormal/WorklogPDFReport";
+import MyApproval from "@/app/new/hour/hournormal/MyApproval";
 
 const MONTHS = [
   "January",
@@ -2588,6 +2589,10 @@ export default function WorklogPage() {
             dateFrom={dateRangeRef.current.from}
             dateTo={dateRangeRef.current.to}
           />
+        </div>
+
+        <div style={{ marginBottom: isMobile ? 16 : 20 }}>
+          <MyApproval year={calYear} month={calMonth} />
         </div>
 
         {isMobile ? (

@@ -5,6 +5,8 @@
 
 import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import DeliverableManager from "@/app/new/DeliverableManager";
+import WorklogPDFButton from "@/app/new/hour/hournormal/WorklogPDFReport";
+import ApprovalQueue from "@/app/new/hour/houradmin/ApprovalQueue";
 import { deliverableLabel, findSimilar } from "@/app/new/deliverable_utils";
 import {
   fetchMeta,
@@ -16,6 +18,7 @@ import {
   deleteAssignment,
   reviewAssignment,
   fetchManagerWorkLogDates,
+  fetchReportMembers,
   createDeliverable,
   currentWeekRange,
   type MemberWorkLogEntry,
@@ -24,6 +27,7 @@ import {
   type AssignmentEntry,
   type MemberOption,
   type DeliverableOption,
+  type ReportMember,
 } from "@/app/new/manager_api";
 
 const MONTHS = [
@@ -2602,6 +2606,87 @@ function AddAssignmentForm({
   );
 }
 
+// ─── Monthly report of one member (admins only) ───────────────────────────────
+function MonthlyReport({ memberId, year, month }: { memberId: number; year: number; month: number }) {
+  const [people, setPeople] = useState<ReportMember[]>([]);
+  const [person, setPerson] = useState(0);
+  const [period, setPeriod] = useState("");
+
+  useEffect(() => {
+    fetchReportMembers().then(setPeople).catch(() => setPeople([]));
+  }, []);
+  // follow the member filter and the calendar; both can still be changed here
+  useEffect(() => setPerson(memberId), [memberId]);
+  useEffect(() => setPeriod(`${year}-${pad(month + 1)}`), [year, month]);
+
+  if (!people.length) return null;
+  const who = people.find((p) => p.id === person);
+  const [y, m] = period.split("-").map(Number);
+  const range = y && m ? monthRange(y, m - 1) : null;
+  const field: React.CSSProperties = {
+    display: "block",
+    marginTop: 4,
+    background: T.panel2,
+    border: `1px solid ${T.panel2B}`,
+    borderRadius: 7,
+    padding: "7px 10px",
+    color: T.t2,
+    fontFamily: "'DM Sans',sans-serif",
+  };
+  const myName = people.find((p) => p.is_me)?.name;
+  return (
+    <>
+    <ApprovalQueue myName={myName} />
+    <div
+      style={{
+        background: T.panel,
+        border: `1px solid ${T.panelB}`,
+        borderRadius: 12,
+        padding: "12px 14px",
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "flex-start",
+        gap: 12,
+      }}
+    >
+      <label style={{ fontSize: 11, color: T.t3 }}>
+        Monthly report of
+        <select value={who ? person : 0} onChange={(e) => setPerson(Number(e.target.value))} style={field}>
+          <option value={0}>Choose a person</option>
+          {people.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label style={{ fontSize: 11, color: T.t3 }}>
+        Month
+        <input
+          type="month"
+          value={period}
+          onChange={(e) => setPeriod(e.target.value)}
+          style={{ ...field, colorScheme: "dark" }}
+        />
+      </label>
+      {who && range && (
+        <div style={{ paddingTop: 18 }}>
+        <WorklogPDFButton
+          workLogs={[]}
+          totalMinutes={0}
+          dateFrom={range.from}
+          dateTo={range.to}
+          memberId={who.id}
+          canSign={!who.is_me}
+          approverName={myName}
+        />
+        </div>
+      )}
+    </div>
+    </>
+  );
+}
+
 // ─── Page ─────────────────────────────────────────────────────────────────────
 export default function ManagerPage() {
   const w = useWindowWidth();
@@ -3416,6 +3501,8 @@ export default function ManagerPage() {
         delivLoading={filterDelivLoad}
         onApplyDateRange={applyDateRange}
       />
+
+      <MonthlyReport memberId={filters.member_id} year={calYear} month={calMonth} />
 
       {/* Worklogs */}
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

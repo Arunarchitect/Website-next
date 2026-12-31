@@ -104,6 +104,8 @@ export interface BalanceSheetResponse {
   credits?:  CreditRow[];
   meta?: {
     users_in_org?: Array<{ id: number; name: string; role: string }>;
+    /** first work log for the same filters; only sent when no dates are chosen */
+    first_worklog?: string | null;
     [key: string]: any;
   };
 }

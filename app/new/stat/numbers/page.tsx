@@ -844,6 +844,22 @@ export default function RevenueExpensePage() {
   const credits = useMemo(() => data?.credits ?? [], [data]);
   const expenses = useMemo(() => data?.expenses ?? [], [data]);
 
+  // ── "All years": the first of each kind of record, earliest first ─────────
+  const firstRecords = useMemo(() => {
+    const first = (rows: { date: string }[]) =>
+      rows.reduce<string>((a, r) => (!a || r.date < a ? r.date : a), "");
+    const isSalary = (e: ExpenseRow) => /salary/i.test(e.category_label);
+    return [
+      { label: "Payment received", date: first(revenues) },
+      { label: "Salary", date: first(expenses.filter(isSalary)) },
+      { label: "Other expense", date: first(expenses.filter((e) => !isSalary(e))) },
+      { label: "Credit", date: first(credits) },
+      { label: "Work log", date: data?.meta?.first_worklog ?? "" },
+    ]
+      .filter((r) => r.date)
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }, [revenues, expenses, credits, data]);
+
   // ── Tax computation (identical to pie page) ───────────────────────────────
   const { totalTax, byName: taxByName } = useMemo(
     () => computeTaxForRevenues(revenues, taxes),
@@ -2266,6 +2282,51 @@ export default function RevenueExpensePage() {
               >
                 Show all years
               </button>
+            </div>
+          )}
+
+          {/* All years: from the earliest record until today */}
+          {filterMode === "none" && selYear === null && !loading && !error && (
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: "4px 8px",
+                padding: "8px 14px",
+                borderRadius: 8,
+                background: T.acLight,
+                border: `1px solid ${T.acMid}`,
+                fontSize: 12,
+                color: T.acText,
+                fontWeight: 500,
+              }}
+            >
+              {firstRecords.length > 0
+                ? `All years: ${fmtDateDisplay(firstRecords[0].date)} to today`
+                : "All years: no records"}
+              <button
+                onClick={() => selectYear(new Date().getFullYear())}
+                style={{
+                  marginLeft: "auto",
+                  background: "none",
+                  border: "none",
+                  color: T.acText,
+                  cursor: "pointer",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  textDecoration: "underline",
+                  padding: "2px 4px",
+                }}
+              >
+                Show {new Date().getFullYear()} only
+              </button>
+              {firstRecords.length > 0 && (
+                <div style={{ flexBasis: "100%", fontSize: 11.5, color: T.t3, fontWeight: 400 }}>
+                  First records:{" "}
+                  {firstRecords.map((r) => `${r.label} ${fmtDateDisplay(r.date)}`).join(" · ")}
+                </div>
+              )}
             </div>
           )}
 

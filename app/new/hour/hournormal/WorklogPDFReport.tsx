@@ -11,7 +11,8 @@
  *  - Project Summary
  *  - Expense Summary — pulls from the same period, pending
  *    (unreimbursed) expenses are added to the payable total
- *  - Signature box
+ *  - Signature box: blank, or signed by the admin who downloads a member's
+ *    report from the manager page (with a signature saved on /bills/sign)
  *  - Toggle for excluding percentage-fee projects
  *  - Toggle for including expenses
  *  - Optimized spacing for ink/paper savings
@@ -22,11 +23,18 @@
  * ─────────────────────────────────────────────────────────────
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   fetchMyExpenses,
   type MyExpenseRow,
 } from "@/app/new/myExpenseApi";
+import { fetchMemberReport } from "@/app/new/manager_api";
+import SignaturePicker, {
+  toPdfSignature,
+  type PdfImage,
+  type PdfSignature,
+  type SignChoice,
+} from "@/app/new/hour/SignaturePicker";
 
 // ── Types ─────────────────────────────────────────────────────
 export interface WorkLogEntry {
@@ -85,7 +93,7 @@ function fmtINR(n: number): string {
 
 function fmtRate(n: number): string {
   if (n <= 0) return "Rs.0/hr";
-  return "Rs." + Math.round(n).toLocaleString("en-IN") + "/hr";
+  return "Rs." + n.toLocaleString("en-IN", { maximumFractionDigits: 2 }) + "/hr";
 }
 
 const LONG_MONTHS = [
@@ -151,7 +159,8 @@ const C = {
 };
 
 // ── Core PDF generation ───────────────────────────────────────
-async function generateWorklogPDF(opts: {
+/** Downloads the report, or with `asBlob` returns it instead. */
+export async function generateWorklogPDF(opts: {
   logs: WorkLogEntry[];
   expenses: MyExpenseRow[];
   includeExpenses: boolean;
@@ -161,12 +170,14 @@ async function generateWorklogPDF(opts: {
   employeeName: string;
   excludePercentageProjects?: boolean;
   projectBillingMap?: Map<number, string>;
-}) {
+  signature?: PdfSignature;
+  asBlob?: boolean;
+}): Promise<Blob | void> {
   const { default: jsPDF } = await import("jspdf");
   const autoTableMod = await import("jspdf-autotable");
   const autoTable = (autoTableMod as any).default ?? autoTableMod;
 
-  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
   const PW = doc.internal.pageSize.getWidth();
   const PH = doc.internal.pageSize.getHeight();
   const ML = 12;
@@ -194,7 +205,11 @@ async function generateWorklogPDF(opts: {
   const projects = groupByProject(filteredLogs);
 
   // ── Compute expense totals ──────────────────────────────────
-  const expenses = opts.includeExpenses ? opts.expenses : [];
+  // Salary entries aren't out-of-pocket expenses: counting one here would add
+  // an earlier month's salary to this month's Total Payable.
+  const expenses = opts.includeExpenses
+    ? opts.expenses.filter((e) => !/salary/i.test(e.category_label))
+    : [];
   const expensesSorted = [...expenses].sort((a, b) => a.date.localeCompare(b.date));
   const totalExpenses = expenses.reduce((s, e) => s + e.amount, 0);
   const pendingExpenses = expenses
@@ -339,7 +354,8 @@ async function generateWorklogPDF(opts: {
   doc.setLineWidth(0.2);
 
   const sigWidth = PW - ML - MR;
-  doc.rect(ML, sigY, sigWidth, 14, "S");
+  const sigHeight = opts.signature ? 30 : 14;
+  doc.rect(ML, sigY, sigWidth, sigHeight, "S");
 
   setText(C.textDark[0], C.textDark[1], C.textDark[2]);
   doc.setFont("helvetica", "bold");
@@ -349,10 +365,23 @@ async function generateWorklogPDF(opts: {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
   setText(C.textGray[0], C.textGray[1], C.textGray[2]);
-  doc.text("______________________________", ML + 40, sigY + 5);
-  doc.text("______________________________", ML + 40, sigY + 11);
+  if (opts.signature) {
+    // fits the image in the box, keeping its shape
+    const place = (img: PdfImage, x: number, w: number, h: number) => {
+      const iw = Math.min(w, h * img.ratio);
+      const ih = iw / img.ratio;
+      doc.addImage(img.data, "PNG", x + (w - iw) / 2, sigY + 2 + (h - ih) / 2, iw, ih, undefined, "FAST");
+    };
+    place(opts.signature.signature, ML + 40, 60, 19);
+    if (opts.signature.seal) place(opts.signature.seal, ML + 125, 40, 26);
+    doc.line(ML + 40, sigY + 22, ML + 100, sigY + 22);
+    doc.text(`${opts.signature.signedBy}  |  ${genDate}`, ML + 70, sigY + 26.5, { align: "center" });
+  } else {
+    doc.text("______________________________", ML + 40, sigY + 5);
+    doc.text("______________________________", ML + 40, sigY + 11);
+  }
 
-  Y += 18;
+  Y += sigHeight + (opts.signature ? 7 : 4);
 
   // ── DAILY SUMMARY TABLE ────────────────────────────────────
   if (Y > PH - 45) {
@@ -639,6 +668,7 @@ async function generateWorklogPDF(opts: {
   );
 
   // ── SAVE ──────────────────────────────────────────────────
+  if (opts.asBlob) return doc.output("blob");
   const safe = (opts.employeeName || "worklog").replace(/\s+/g, "_");
   const from = (opts.dateFrom ?? "").replace(/-/g, "");
   const to = (opts.dateTo ?? "").replace(/-/g, "");
@@ -802,6 +832,12 @@ export interface WorklogPDFButtonProps {
   employeeName?: string;
   orgId?: number;
   style?: React.CSSProperties;
+  /** Manager page: this member's report instead of my own (admins only). */
+  memberId?: number;
+  /** Let me sign as the approver. */
+  canSign?: boolean;
+  /** My name, printed under my signature unless I type another. */
+  approverName?: string;
 }
 
 // ── Button component ──────────────────────────────────────────
@@ -812,6 +848,9 @@ export default function WorklogPDFButton({
   hourlyRate: propRate,
   employeeName: propName,
   style,
+  memberId,
+  canSign = false,
+  approverName = "",
 }: WorklogPDFButtonProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -820,8 +859,49 @@ export default function WorklogPDFButton({
   const [excludePercentage, setExcludePercentage] = useState(false);
   const [includeExpenses, setIncludeExpenses] = useState(true);
   const [status, setStatus] = useState("");
+  // a new person or period always starts unsigned (see the picker's key)
+  const signKey = `${memberId}|${dateFrom}|${dateTo}`;
+  const [sign, setSign] = useState<{ key: string; choice: SignChoice | null } | null>(null);
+  useEffect(() => setError(null), [signKey]);
+
+  async function handleMemberReport(id: number) {
+    setLoading(true);
+    setError(null);
+    setStatus("Fetching report…");
+    try {
+      if (!dateFrom || !dateTo) throw new Error("Choose a month.");
+      const report = await fetchMemberReport(id, dateFrom, dateTo);
+      if (report.logs.length === 0) throw new Error(`${report.member.name} has no work logs in this period.`);
+      const manual = parseFloat(manualRate);
+      const rate = manual > 0 ? manual : report.hourly_rate;
+      if (rate <= 0) {
+        throw new Error("No hourly rate is saved for this period. Enter one under Options > Rate override.");
+      }
+      const choice = canSign && !report.member.is_me && sign?.key === signKey ? sign.choice : null;
+      const signature = choice ? await toPdfSignature(choice) : undefined;
+      setStatus("Generating PDF…");
+      await generateWorklogPDF({
+        logs: report.logs,
+        expenses: report.expenses,
+        includeExpenses,
+        dateFrom,
+        dateTo,
+        hourlyRate: rate,
+        employeeName: report.member.name,
+        excludePercentageProjects: excludePercentage,
+        projectBillingMap: new Map(report.logs.map((l) => [l.project_id, l.billing_type])),
+        signature,
+      });
+    } catch (e: any) {
+      setError(e?.message ?? "PDF generation failed");
+    } finally {
+      setLoading(false);
+      setStatus("");
+    }
+  }
 
   async function handleGenerate() {
+    if (memberId) return handleMemberReport(memberId);
     setLoading(true);
     setError(null);
     setStatus("");
@@ -1076,6 +1156,16 @@ export default function WorklogPDFButton({
           Options {showOptions ? "▲" : "▼"}
         </button>
       </div>
+
+      {canSign && (
+        <div style={panelStyle}>
+          <SignaturePicker
+            key={signKey}
+            myName={approverName}
+            onChange={(choice) => setSign({ key: signKey, choice })}
+          />
+        </div>
+      )}
 
       {showOptions && (
         <div style={panelStyle}>

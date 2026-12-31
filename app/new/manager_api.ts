@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // manager_api.ts
+import type { MyExpenseRow } from "./myExpenseApi";
+
 const BASE = process.env.NEXT_PUBLIC_HOST;
 
 function getToken(): string {
@@ -124,7 +126,7 @@ export async function reviewAssignment(
   return res.json();
 }
 
-function mapWorklog(w: any): MemberWorkLogEntry {
+export function mapWorklog(w: any): MemberWorkLogEntry {
   const st = w.start_time ? new Date(w.start_time) : null;
   const et = w.end_time ? new Date(w.end_time) : null;
   return {
@@ -198,6 +200,41 @@ export async function fetchMemberWorkLogs(params: {
     total_minutes: data.total_minutes ?? 0,
     results:       data.results.map(mapWorklog),
   };
+}
+
+export interface ReportMember {
+  id: number;
+  name: string;
+  is_me: boolean;
+}
+
+export interface MemberReport {
+  member: ReportMember;
+  /** changes when the hours, expenses or rate change */
+  version: string;
+  hourly_rate: number;
+  logs: (MemberWorkLogEntry & { billing_type: string })[];
+  expenses: MyExpenseRow[];
+}
+
+async function getMemberReport(query = "") {
+  const res = await fetch(`${BASE}/api/v2/manager/member-report/${query}`, { headers: authHeaders() });
+  if (!res.ok) {
+    const d = await res.json().catch(() => ({}));
+    throw new Error(d.detail ?? `Report failed: ${res.status}`);
+  }
+  return res.json();
+}
+
+/** People whose monthly report I may download: empty unless I'm an admin. */
+export async function fetchReportMembers(): Promise<ReportMember[]> {
+  return (await getMemberReport()).members;
+}
+
+/** One person's hours, hourly rate and expenses for a period. */
+export async function fetchMemberReport(id: number, from: string, to: string): Promise<MemberReport> {
+  const data = await getMemberReport(`?${new URLSearchParams({ member_id: String(id), from, to })}`);
+  return { ...data, logs: data.logs.map(mapWorklog) };
 }
 
 /**
